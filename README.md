@@ -15,6 +15,13 @@ PYTHONPATH=src .venv/bin/uvicorn server.sever:app
 curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"prompt":"how many tasks do I have?"}'
 ```
 
-Optional: add sample tasks with `PYTHONPATH=src .venv/bin/python -m database.seed`.
+## Database (from the project root)
+Build the database from the schema and sample data, then open the SQLite console:
+```
+sqlite3 src/database/database.db < src/database/schema.sql
+sqlite3 src/database/database.db < src/database/sample-data.sql
+sqlite3 src/database/database.db        # console: type .headers on / .mode column / SELECT ...;
+```
+`schema.sql` uses `CREATE TABLE` without `IF NOT EXISTS`, so delete `src/database/database.db` before loading again.
 
 Warning: the model's SQL is executed as-is, so a prompt like "delete all tasks" will run. Use on your own machine only.
