@@ -27,7 +27,7 @@ def ask(system, user):
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")
 def text_to_sql(question):
-    sql = ask(f"Write one SQLite statement for this schema. Reply with SQL only, no markdown. Today is {date.today()}; dates are stored as YYYY-MM-DD text. Every row in tasks is a task. If the user says tasks, to-dos, chores, work or a word from another language such as kaam/kaams, they mean the whole table, not a keyword: never filter description by that word.\n{SCHEMA}", question)
+    sql = ask(f"Write one SQLite statement for this schema. Reply with SQL only, no markdown. Today is {date.today()}; dates are stored as YYYY-MM-DD text. Every row in tasks is a task. If the user says tasks, to-dos, chores, work or a word from another language such as kaam/kaams, they mean the whole table, not a keyword: never filter description by that word. The word kal means yesterday (date('now', '-1 day')).\n{SCHEMA}", question)
     return sql.strip("`").removeprefix("sql").strip()
 
 # sends original question and database rows to AI, and returns a plain-English summary
