@@ -1,0 +1,48 @@
+{
+  "info": {
+    "name": "my-dairy",
+    "description": "Chat requests against the local server. Start it first: PYTHONPATH=src .venv/bin/uvicorn server.sever:app",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" }
+  ],
+  "item": [
+    {
+      "name": "List my kaams",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"prompt\": \"List my kaams\"}" },
+        "url": "{{baseUrl}}/chat"
+      }
+    },
+    {
+      "name": "List my tasks due today",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"prompt\": \"List my tasks due today\"}" },
+        "url": "{{baseUrl}}/chat"
+      }
+    },
+    {
+      "name": "kal ka kaam",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"prompt\": \"kal ka kaam\"}" },
+        "url": "{{baseUrl}}/chat"
+      }
+    },
+    {
+      "name": "mere kaam dikhao",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"prompt\": \"mere kaam dikhao\"}" },
+        "url": "{{baseUrl}}/chat"
+      }
+    }
+  ]
+}
