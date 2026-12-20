@@ -20,7 +20,21 @@ flowchart LR
 
 Each arrow is a step you can check on its own. The schema and sample data tell you what the database should hold, the console shows what it actually holds, and LangSmith shows what the model did.
 
-## 2. Server
+## 2. Client
+
+The client is whatever sends the question. Here that's Postman (or curl), which sends a request to the server and shows the response.
+
+**Postman.** A tool for sending HTTP requests by hand. You set the method (`POST`), the URL (`http://localhost:8000/chat`) and a JSON body. The collection in `postman/` has the four prompts ready to send.
+
+**The question.** The prompt is plain text in the request body, for example:
+
+```json
+{"prompt": "mere kaam dikhao"}
+```
+
+"mere kaam dikhao" is Hinglish for "show my tasks". The app takes any wording, as long as the model can turn it into SQL.
+
+## 3. Server
 
 **Endpoint (`/chat`).** An API is a doorway other programs use to talk to your code over the network. An endpoint is one specific door. `POST /chat` takes a JSON body with a `prompt` and returns the answer. The server doesn't care who sends the request, so Postman, curl and the tests all look the same to it.
 
@@ -43,7 +57,7 @@ flowchart TD
     T2 --> M2["ChatOpenAI: write answer"]
 ```
 
-## 3. Database
+## 4. Database
 
 **Relational database (SQLite).** Data lives in tables made of rows and columns. Tables can be linked by keys. SQLite stores the whole database in one file, `src/database/database.db`, and needs no separate server.
 
@@ -82,12 +96,12 @@ flowchart LR
     DB --> APP[Server reads rows]
 ```
 
-## 4. Tests
+## 5. Tests
 
 - **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith.
 - **Live tests** call the real model with the three test cases (`RUN_LIVE=1`). They check that the model's SQL returns the right rows. They cost money and are non-deterministic.
 
-## 5. Test cases
+## 6. Test cases
 
 | Prompt | Meaning | Expected tasks |
 |---|---|---|
