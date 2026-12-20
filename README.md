@@ -16,12 +16,18 @@ curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"promp
 ```
 
 ## Database (from the project root)
-Build the database from the schema and sample data, then open the SQLite console:
 ```
-sqlite3 src/database/database.db < src/database/schema.sql
-sqlite3 src/database/database.db < src/database/sample-data.sql
-sqlite3 src/database/database.db        # console: type .headers on / .mode column / SELECT ...;
+scripts/db.sh reset      # rebuild database.db from schema.sql + sample-data.sql (deletes current data)
+scripts/db.sh console    # open the SQLite console; end with .quit
 ```
-`schema.sql` uses `CREATE TABLE` without `IF NOT EXISTS`, so delete `src/database/database.db` before loading again.
+
+## Tests
+```
+.venv/bin/pytest                        # offline: fake model SQL, temp database
+RUN_LIVE=1 .venv/bin/pytest -m live     # real model calls (costs money)
+```
+
+## Postman
+Import `postman/my-dairy.postman_collection.json`, start the server, and send the requests.
 
 Warning: the model's SQL is executed as-is, so a prompt like "delete all tasks" will run. Use on your own machine only.
