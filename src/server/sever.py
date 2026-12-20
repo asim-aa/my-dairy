@@ -19,7 +19,7 @@ class UserRequest(BaseModel):
     prompt: str
 
 
-@app.post("/request")
+@app.post("/chat")
 @traceable(name="my-dairy-request")
 def run_user_prompt(request: UserRequest):
     try:

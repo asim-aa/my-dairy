@@ -12,7 +12,7 @@ cp src/.env.example src/.env      # then put your own OpenAI API key in src/.env
 ## Run (from the project root)
 ```
 PYTHONPATH=src .venv/bin/uvicorn server.sever:app
-curl -X POST localhost:8000/request -H 'content-type: application/json' -d '{"prompt":"how many tasks do I have?"}'
+curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"prompt":"how many tasks do I have?"}'
 ```
 
 Optional: add sample tasks with `PYTHONPATH=src .venv/bin/python -m database.seed`.
