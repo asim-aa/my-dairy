@@ -2,27 +2,23 @@ import os
 from datetime import date
 from pathlib import Path
 from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 from langsmith import traceable
-from langsmith.wrappers import wrap_openai
-from openai import OpenAI
-#importing stuff 
+#importing stuff
 
 SRC = Path(__file__).resolve().parents[1]
 load_dotenv(SRC / ".env")
 #loading up stuff
 
-client = wrap_openai(OpenAI(api_key=os.environ["OPENAI_LLM_API_KEY"]))
-MODEL = os.environ["OPENAI_LLM_MODEL"]
+llm = ChatOpenAI(model=os.environ["OPENAI_LLM_MODEL"], api_key=os.environ["OPENAI_LLM_API_KEY"])
 SCHEMA = (SRC / "database" / "schema.sql").read_text()
 #model setup
 
 #sends prompt to OpenAi and gives system and user prompt 
 def ask(system, user):
-    resp = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-    )
-    return (resp.choices[0].message.content or "").strip()
+    resp = llm.invoke([SystemMessage(content=system), HumanMessage(content=user)])
+    return (resp.content or "").strip()
 
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")
