@@ -8,4 +8,6 @@ INSERT INTO tasks (description, due_date) VALUES
     ('Finish report',      date('now', '+3 day')),
     ('Call dentist',       date('now', '-2 day')),
     ('Write diary entry',  NULL),
-    ('Pay rent',           date('now', '+7 day'));
+    ('Pay rent',           date('now', '+7 day')),
+    ('Send invoice',       date('now', '-1 day')),
+    ('Team standup notes', date('now'));
