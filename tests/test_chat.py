@@ -65,6 +65,7 @@ live = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIV
         ("List my kaams", ALL_TASKS),
         ("List my tasks due today", {"Team standup notes"}),
         ("kal ka kaam", {"Send invoice"}),
+        ("mere kaam dikhao", ALL_TASKS),
     ],
 )
 def test_live_model_answers_test_cases(client, prompt, expected):
