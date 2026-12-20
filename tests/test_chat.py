@@ -21,6 +21,7 @@ def descriptions(resp):
 @pytest.fixture
 def fake_llm(monkeypatch):
     """Replace the model with fixed SQL, so these tests check the endpoint and database, not the model."""
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")  # keep offline runs out of LangSmith
 
     def use(sql):
         monkeypatch.setattr(sever, "text_to_sql", lambda question: sql)
