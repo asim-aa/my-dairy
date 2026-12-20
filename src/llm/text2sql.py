@@ -1,10 +1,10 @@
 import os
-from datetime import date
 from pathlib import Path
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langsmith import traceable
+from services.rules import day_facts, task_words
 #importing stuff
 
 SRC = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ def ask(system, user):
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")
 def text_to_sql(question):
-    sql = ask(f"Write one SQLite statement for this schema. Reply with SQL only, no markdown. Today is {date.today()}; dates are stored as YYYY-MM-DD text. Every row in tasks is a task. If the user says tasks, to-dos, chores, work or a word from another language such as kaam/kaams, they mean the whole table, not a keyword: never filter description by that word. The word kal means yesterday (date('now', '-1 day')).\n{SCHEMA}", question)
+    sql = ask(f"Write one SQLite statement for this schema. Reply with SQL only, no markdown. {day_facts()} Use these dates as YYYY-MM-DD literals. Every row in tasks is a task. These words mean the whole table, not a keyword: {task_words()}. Never filter description by them.\n{SCHEMA}", question)
     return sql.strip("`").removeprefix("sql").strip()
 
 # sends original question and database rows to AI, and returns a plain-English summary
