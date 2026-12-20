@@ -34,6 +34,17 @@ The client is whatever sends the question. Here that's Postman (or curl), which 
 
 "mere kaam dikhao" is Hinglish for "show my tasks". The app takes any wording, as long as the model can turn it into SQL.
 
+**One request, end to end:**
+
+```mermaid
+sequenceDiagram
+    participant P as Postman
+    participant S as Server /chat
+    P->>S: POST /chat {"prompt": "mere kaam dikhao"}
+    S-->>P: 200 {"answer", "sql", "rows"}
+    Note over P,S: If the SQL is invalid, the server replies 400 with the error.
+```
+
 ## 3. Server
 
 **Endpoint (`/chat`).** An API is a doorway other programs use to talk to your code over the network. An endpoint is one specific door. `POST /chat` takes a JSON body with a `prompt` and returns the answer. The server doesn't care who sends the request, so Postman, curl and the tests all look the same to it.
