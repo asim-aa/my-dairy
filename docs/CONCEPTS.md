@@ -49,7 +49,7 @@ sequenceDiagram
 
 **Endpoint (`/chat`).** An API is a doorway other programs use to talk to your code over the network. An endpoint is one specific door. `POST /chat` takes a JSON body with a `prompt` and returns the answer. The server doesn't care who sends the request, so Postman, curl and the tests all look the same to it.
 
-**Business logic.** The rules that decide what the app does, kept apart from how it's connected to the outside world. Here the rules are "kaam means all tasks" and "kal means yesterday". Keeping these in one place means a rule change touches one spot.
+**Business logic.** The rules that decide what the app does, kept apart from how it's connected to the outside world. Here the rules are "kaam means all tasks" and "kal means yesterday". They live in `src/services/rules.py`, which computes today's date and the "kal" date in Python. The model gets those dates as literal values, so it doesn't have to work them out. Keeping these in one place means a rule change touches one spot.
 
 **LangChain.** A Python toolkit for working with language models. It gives every model the same interface, so swapping providers is a one-line change. The model here is `gpt-4.1-mini`, called through `ChatOpenAI` in `src/llm/text2sql.py`.
 
@@ -109,7 +109,7 @@ flowchart LR
 
 ## 5. Tests
 
-- **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith.
+- **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith. They also check the rules in `tests/test_rules.py`, such as "kal" resolving to yesterday's date.
 - **Live tests** call the real model with the three test cases (`RUN_LIVE=1`). They check that the model's SQL returns the right rows. They cost money and are non-deterministic.
 
 ## 6. Test cases
