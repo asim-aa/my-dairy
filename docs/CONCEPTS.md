@@ -1,8 +1,39 @@
 # Project concepts
 
-Plain-language notes on the pieces of my-dairy and how they fit together.
+Plain-language notes on the pieces of my-dairy: what we built, how each piece works, and what it means for the app.
+
+Every section uses the same three parts:
+- **What we did:** the change we made, in plain words.
+- **How it works:** the mechanics, with a diagram where it helps.
+- **What it means:** why it matters, and what to check when something goes wrong.
+
+## 0. Timeline
+
+| Commit | What changed |
+|---|---|
+| `9e92cbe` | Renamed the endpoint from `/request` to `/chat` |
+| `50d6dbc` | Taught the model that "kal" means yesterday |
+| `1606857` | Moved sample data from Python into `sample-data.sql` |
+| `4be8782` | Added a task due today and one due yesterday to the sample data |
+| `815ebc6` | Switched the model calls to LangChain |
+| `1bceb0b`, `11f29db` | Automated tests for the test cases, plus "mere kaam dikhao" |
+| `7be5d5a`, `d0cfb45`, `ec8d2a4` | Postman collection, `scripts/db.sh`, README |
+| `63a55fa` | Turned LangSmith tracing off in offline tests |
+| `16924de` to `756802c` | This document, with the Client sections |
+| `4008fef`, `0756bc1` | Moved date and task-word rules into code; simplified the rules module |
+| `fd9da94`, `4107318` | Improved the SQL prompt; fixed the timezone bug |
+| `7983e3a` | Moved the SQL prompt into `src/llm/sys_prompt.md` |
+| `1a5162e` | Removed `rows` from the response; answers are now bullets |
+| `2f914e6`, `a220439` | Added `assignee`; added 8 model-generated sample tasks |
+| `32a7f3a` | Added 10 complex live tests with hand-written reference SQL |
+| `915547f` | Updated this document for the changes above |
+| `a067282` | Added task status (`open` or `closed`) |
 
 ## 1. The big picture
+
+**What we did.** Built a single endpoint, `POST /chat`. You send a question in plain language, and the app answers it from the database.
+
+**How it works.** Two model calls and one database query per request:
 
 ```mermaid
 flowchart LR
@@ -18,23 +49,19 @@ flowchart LR
     S -.->|traces| LS[LangSmith]
 ```
 
-Each arrow is a step you can check on its own. The schema and sample data tell you what the database should hold, the console shows what it actually holds, and LangSmith shows what the model did.
+**What it means.** The model never touches the database directly. It writes one SQL statement, the app runs it, and the model only reads the result. Each arrow can be checked on its own: the schema says what the database should hold, the console shows what it does hold, and LangSmith shows what the model did.
 
 ## 2. Client
 
-The client is whatever sends the question. Here that's Postman (or curl), which sends a request to the server and shows the response.
+**What we did.** Set up Postman, the tool we use to send test requests, with a collection of four `POST /chat` requests in `postman/`.
 
-**Postman.** A tool for sending HTTP requests by hand. You set the method (`POST`), the URL (`http://localhost:8000/chat`) and a JSON body. The collection in `postman/` has the four prompts ready to send.
-
-**The question.** The prompt is plain text in the request body, for example:
+**How it works.** The client sends a JSON body with a `prompt`. The server replies with an `answer` and the `sql` it ran.
 
 ```json
 {"prompt": "mere kaam dikhao"}
 ```
 
-"mere kaam dikhao" is Hinglish for "show my tasks". The app takes any wording, as long as the model can turn it into SQL.
-
-**One request, end to end:**
+"mere kaam dikhao" is Hinglish for "show my tasks". The app accepts any wording that the model can turn into SQL.
 
 ```mermaid
 sequenceDiagram
@@ -45,20 +72,58 @@ sequenceDiagram
     Note over P,S: If the SQL is invalid, the server replies 400 with the error.
 ```
 
+**What it means.** The client doesn't need to know anything about SQL or the model. Postman, curl and the automated tests all send the same request, so a Postman result and a test result mean the same thing.
+
 ## 3. Server
 
-**Endpoint (`/chat`).** An API is a doorway other programs use to talk to your code over the network. An endpoint is one specific door. `POST /chat` takes a JSON body with a `prompt` and returns the answer. The server doesn't care who sends the request, so Postman, curl and the tests all look the same to it.
+### Endpoint (`/chat`)
 
-**Business logic.** The rules that decide what the app does, kept apart from how it's connected to the outside world. Here the rules are "kaam means all tasks" and "kal means yesterday". They live in `src/services/rules.py`, which computes today's date and the "kal" date in Python. The model gets those dates as literal values, so it doesn't have to work them out. Keeping these in one place means a rule change touches one spot.
+**What we did.** Renamed `/request` to `/chat`, then wired it to the model and the database.
 
-**Writing the SQL prompt.** The prompt is the instruction the model reads before it sees your question. The text lives in `src/llm/sys_prompt.md`. `sql_instructions()` in `src/llm/text2sql.py` fills its three placeholders:
-1. Numbered rules: every row is a task, whole-table words mean no filter, filter by date only when a day is named, use `due_date` (not `created_at`) for deadlines, and filter by `assignee` only when a person is named.
-2. Date facts computed in Python, such as "Today is 2026-12-20" and "kal means 2026-12-19".
-3. The schema from `schema.sql`.
+**How it works.** `run_user_prompt` in `src/server/sever.py` runs three steps in order: `text_to_sql`, then `query` (runs the SQL), then `rows_to_text`. It returns `{"answer", "sql"}`. If SQLite rejects the SQL, the endpoint returns 400 with the error message. A missing `prompt` returns 422.
 
-The model writes SQL only. It doesn't work out the dates, and it never sees the Python code.
+**What it means.** The response has no `rows` field. The rows are used to build the answer, but they aren't sent back. The `sql` field is there so you can see what the model wrote.
 
-**Assignee rule.** `assignee` is a plain text name, and an empty value means nobody. The prompt says to filter by it only when the question names a person. Words like "my", "mine", "mere" and "me" don't name a person. Before that rule was added, "List my kaams" became `WHERE assignee = 'me'`, which returned nothing.
+### Business logic
+
+**What we did.** Moved the rules out of the prompt text and into code: "kaam means all tasks" and "kal means yesterday". They live in `src/services/rules.py`.
+
+**How it works.** `ALL_TASK_WORDS` lists the words that mean the whole table. `day_facts()` computes today's date and yesterday's date in Python and writes them as a sentence for the model, such as `Today is 2026-12-20. The word "kal" means 2026-12-19.`
+
+**What it means.** The model doesn't work out dates, so it can't get them wrong by guessing. A rule change is a one-line edit in one place. Tests in `tests/test_rules.py` check the date sentence and that the prompt includes the rules.
+
+### The SQL prompt
+
+**What we did.** Moved the prompt into `src/llm/sys_prompt.md` so the text can be read and edited on its own. We also rewrote the rules so each one covers one decision.
+
+**How it works.** `sql_instructions()` in `src/llm/text2sql.py` fills three placeholders:
+1. `{task_words}` and `{day_facts}` come from `rules.py`.
+2. `{schema}` comes from `src/database/schema.sql`.
+
+The rules in the file, in order:
+1. Every row is a task. Words like "tasks" or "kaam" mean no filter.
+2. Filter by date only when the question names a day.
+3. `due_date` is the deadline. `created_at` is not a deadline.
+4. Filter by `assignee` only when the question names a person.
+5. Filter by `status` only when the question asks about done or not done.
+
+```mermaid
+flowchart LR
+    RULES["services/rules.py: ALL_TASK_WORDS, day_facts()"] --> INS["sql_instructions()"]
+    SCH["schema.sql"] --> INS
+    INS --> SYS["System prompt (sys_prompt.md + values)"]
+    Q["Your question"] --> LLM["Model: gpt-4.1-mini"]
+    SYS --> LLM
+    LLM --> SQL["One SELECT statement"]
+```
+
+**What it means.** The order of rules matters. Early on, a date line placed before the task-word rule made "mere kaam dikhao" filter by today's date. Putting the task-word rule first fixed it. When a live test fails, read the rules in this order first.
+
+### Assignee rule
+
+**What we did.** Added an `assignee` column and a rule for it. Before the rule, "List my kaams" became `WHERE assignee = 'me'` and returned nothing.
+
+**How it works.** `assignee` is a plain text name. An empty value means nobody. The rule says to filter by assignee only when a person is named. "my", "mine", "mere" and "me" don't count as a person.
 
 ```mermaid
 flowchart TD
@@ -67,7 +132,13 @@ flowchart TD
     P -->|no: my, mere, me, or none| N["No assignee filter"]
 ```
 
-**Answer step.** The second model call gets the rows and writes the reply. `ANSWER_INSTRUCTIONS` in `text2sql.py` asks for one short opening line, then one bullet per row: `- description (due YYYY-MM-DD)`, or `(no due date)`. `/chat` returns only `answer` and `sql`, with no `rows` field. The rows are still used to build the answer, but they aren't sent back.
+**What it means.** A plain text name is the simplest design. The trade-off is that "Sara" and "sara" are different values to SQLite, and there's no list of valid people to check against. A separate `people` table would fix that, and it hasn't been built.
+
+### Answer step
+
+**What we did.** Changed the answer to a short opening line followed by one bullet per row. Each bullet shows the description, the status, and the due date or `(no due date)`.
+
+**How it works.** `ANSWER_INSTRUCTIONS` in `text2sql.py` gives the model the rows and the column order: id, description, due_date, created_at, assignee, status. The model writes the answer from those rows only.
 
 ```mermaid
 flowchart LR
@@ -76,13 +147,29 @@ flowchart LR
     B --> RESP["Response: answer + sql"]
 ```
 
-**LangChain.** A Python toolkit for working with language models. It gives every model the same interface, so swapping providers is a one-line change. The model here is `gpt-4.1-mini`, called through `ChatOpenAI` in `src/llm/text2sql.py`.
+**What it means.** The answer is only as good as the rows. If the rows are right and the answer is wrong, the fault is in this step. Two known faults are described in section 5. The answer model also depends on the rows being in the column order we describe. The model usually writes `SELECT *`, but nothing enforces it.
 
-**Model.** A language model reads text and writes text. In this app it's used twice per request:
-- turn the question into SQL,
-- turn database rows into a plain-English answer.
+### LangChain
 
-**LangSmith traces.** A trace is a record of one request: each step, its inputs and outputs, how long it took and how many tokens it used. It's a call log for the model, and it's how you find out whether a wrong answer came from bad SQL, bad data or a bad final sentence.
+**What we did.** Switched the model calls to LangChain's `ChatOpenAI`, pinned to `langchain-openai==1.8.11`.
+
+**How it works.** `ask(system, user)` in `text2sql.py` sends a system message and a user message and returns the text. The model is `gpt-4.1-mini`, set in `.env`. `text_to_sql` and `rows_to_text` both call `ask`.
+
+**What it means.** LangChain gives every model the same interface, so changing providers means changing one line. The cost of that is one more dependency to keep pinned.
+
+### Model
+
+**What we did.** Used the model for two jobs, and kept them separate.
+
+**How it works.** One call turns the question into SQL. A second call turns the rows into an answer. Neither call sees the other's prompt.
+
+**What it means.** The two jobs fail differently. Bad SQL shows up as a wrong or empty result. A bad answer with correct rows shows up as a wrong sentence. LangSmith tells them apart.
+
+### LangSmith traces
+
+**What we did.** Added `@traceable` to the endpoint and to both model steps. LangChain calls are traced automatically when tracing is on.
+
+**How it works.** A trace is one record per request: each step, its inputs and outputs, its duration and its token use. The offline tests set `LANGSMITH_TRACING=false`, so they send nothing.
 
 ```mermaid
 flowchart TD
@@ -93,11 +180,23 @@ flowchart TD
     T2 --> M2["ChatOpenAI: write answer"]
 ```
 
+**What it means.** When an answer is wrong, open the trace and check the SQL step first, then the rows, then the answer step. We verified traces after the live tests ran. A few runs stayed "pending", which we didn't explain.
+
 ## 4. Database
 
-**Relational database (SQLite).** Data lives in tables made of rows and columns. Tables can be linked by keys. SQLite stores the whole database in one file, `src/database/database.db`, and needs no separate server.
+### Relational database (SQLite)
 
-**Schema (data model).** The blueprint: which tables exist, which columns they have and what type each column holds. The model must follow the schema, because a query can only use columns that exist. It lives in `src/database/schema.sql`.
+**What we did.** Stored tasks in one SQLite file, `src/database/database.db`. It's ignored by Git.
+
+**How it works.** SQLite keeps the whole database in one file and needs no server. Data lives in tables made of rows and columns.
+
+**What it means.** The file is the real data, so it stays out of Git. Tests never touch it: the test fixture builds a fresh copy in a temporary folder and points the app there with `MY_DAIRY_DB`.
+
+### Schema
+
+**What we did.** Wrote the table definition in `src/database/schema.sql`. It has grown over time: the assignee column (`2f914e6`) and the status column (`a067282`).
+
+**How it works.**
 
 ```mermaid
 erDiagram
@@ -111,7 +210,13 @@ erDiagram
     }
 ```
 
-**Dates and time zones.** SQLite's `date('now')` returns the UTC date, while Python's `date.today()` returns your local date. Near midnight they can differ. That's what caused the earlier failures: the sample data used the UTC date, but the model was told the local date. The fix is `date('now', 'localtime')` in `schema.sql` and `sample-data.sql`, so both sides use your computer's date.
+**What it means.** The model can only use columns that exist here, so the schema is the first thing to check when a query fails. A `CHECK` constraint on `status` rejects any value except `open` or `closed`, so a typo like `maybe` fails in the database.
+
+### Dates and time zones
+
+**What we did.** Fixed a bug where the database and the model disagreed about today's date. Both now use your computer's date.
+
+**How it works.** SQLite's `date('now')` returns the UTC date. Python's `date.today()` returns your local date. Near midnight they differ. The fix is `date('now', 'localtime')` in `schema.sql` and `sample-data.sql`.
 
 ```mermaid
 flowchart TD
@@ -121,22 +226,36 @@ flowchart TD
     UTC --> BAD["Sample data one day off from the model's today"]
 ```
 
-**Sample test data.** Fake rows you load for testing, so you never use real data. They live in `src/database/sample-data.sql`. Good sample data includes edge cases, such as a task with no due date or no assignee.
+**What it means.** Any new date default must say `'localtime'`. Otherwise the same bug comes back, and it only appears in the hours around midnight.
 
-There are 15 rows. The first seven were written by hand. Eight were generated by the model from the schema, then reviewed by hand before being added. The model's output changes from run to run, so the saved file, not a new generation, is the record of what was reviewed. The generated rows avoid the dates the test cases use, so those tests still hold.
+### Sample test data
 
-**SQL.** The language for talking to a relational database. The four everyday operations:
+**What we did.** Moved the sample tasks from Python into `src/database/sample-data.sql`. We kept seven hand-written rows, then added eight rows that the model generated from the schema. We reviewed the generated rows before saving them. Three tasks are marked closed, so the status queries have rows to find.
+
+**How it works.** The file has 15 rows. Due dates are written as offsets from today, such as `date('now', 'localtime', '+1 day')`, so "due today", "kal" and "due in five days" always have matching rows. Some rows have no due date or no assignee, so the edge cases are covered.
+
+**What it means.** The sample data is the expected answer. The tests count on these exact rows, so a change here can break tests. The generated rows were chosen to avoid the dates the test cases use. The model's output changes from run to run, so the saved file is the record of what we reviewed, not a fresh generation.
+
+### SQL
+
+**What we did.** Used SQL for every database operation. This is the language the model writes.
+
+**How it works.** The four everyday operations:
 
 | Command | Does | Example |
 |---|---|---|
 | `SELECT` | reads rows | `SELECT * FROM tasks;` |
 | `INSERT` | adds rows | `INSERT INTO tasks (description) VALUES ('Buy milk');` |
-| `UPDATE` | changes rows | `UPDATE tasks SET due_date = '2026-12-25' WHERE id = 1;` |
+| `UPDATE` | changes rows | `UPDATE tasks SET status = 'closed' WHERE id = 1;` |
 | `DELETE` | removes rows | `DELETE FROM tasks WHERE id = 1;` |
 
-**SQL console.** A place where you type SQL straight into the database to see what it really holds. In this project, `scripts/db.sh console` opens it, and `scripts/db.sh reset` rebuilds the database from `schema.sql` and `sample-data.sql`.
+**What it means.** The app only reads with `SELECT` at the moment. The model only writes `SELECT`. Changes (`INSERT`, `UPDATE`, `DELETE`) happen in the console, or in the sample data, which is how task status is changed today.
 
-**Build flow:**
+### SQL console
+
+**What we did.** Added `scripts/db.sh`, with two commands: `reset` and `console`.
+
+**How it works.** `console` opens SQLite with headers and columns, so you can type SQL and see the result. `reset` deletes the database file, then rebuilds it from `schema.sql` and `sample-data.sql`. It deletes any data you added, so run it only when that's what you want.
 
 ```mermaid
 flowchart LR
@@ -146,17 +265,33 @@ flowchart LR
     DB --> APP[Server reads rows]
 ```
 
+**What it means.** The console is the quickest way to see what the database holds. It's also where you check a question by hand: run the SQL the model wrote and compare the result with the answer.
+
 ## 5. Tests
 
-- **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith. They also check the rules in `tests/test_rules.py`: "kal" resolves to yesterday's date, and the prompt includes the rules. The offline SQL uses literal dates from Python, the same form the model is asked to write.
-- **Live tests** call the real model (`RUN_LIVE=1`). They check that the answer names the right tasks. They cost money and are non-deterministic.
-- **Complex live tests** (`tests/test_complex_questions.py`) are 10 harder questions, drafted by the model and adjusted to the sample data. Each expected answer comes from a reference SQL query written by hand, never from the model's answer, so a wrong model answer can't pass by matching itself.
+### Offline tests
 
-**Known failures.** On the last runs, 4 or 5 of the 10 complex questions failed each time. They're left failing on purpose, to show the real problems:
-- The model's SQL sometimes adds `OR due_date IS NULL`, which pulls in tasks with no deadline.
-- The answer step sometimes drops rows, or contradicts them ("Maya has no tasks due today or earlier", followed by two tasks).
+**What we did.** Wrote tests that replace the model with fixed SQL and fixed answers.
 
-Fixing these means changing the prompts, and it's the next step.
+**How it works.** The `fake_llm` fixture in `tests/test_chat.py` swaps out `text_to_sql` and `rows_to_text`. Each test gives the endpoint a fixed SQL statement and checks which tasks reached the answer. The fake answer lists one task per line, so the test can see exactly which rows came back.
+
+**What it means.** These tests check the endpoint and the database, not the model. They run in under a second and cost nothing, so they're the ones to run on every change. They also cover the status filter, the `CHECK` constraint in `tests/test_schema.py`, and the date rules in `tests/test_rules.py`.
+
+### Live tests
+
+**What we did.** Wrote tests that call the real model. They run only when `RUN_LIVE=1` is set.
+
+**How it works.** Each test sends a prompt to `/chat` and checks that the names in the answer match the expected tasks. A name counts as mentioned if it appears in the answer text.
+
+**What it means.** They cost money, and the model isn't deterministic. A single pass doesn't prove much, so we run them more than once. Two passes on the same day still isn't a guarantee.
+
+### Complex live tests
+
+**What we did.** Asked the model to write 10 complex questions, then adjusted them to fit the sample data. Names that aren't in the data were swapped. Status and count questions were dropped, because the endpoint answers in text and not as rows. The rest are in `tests/test_complex_questions.py`.
+
+**How it works.** Each expected answer is a reference SQL query written by hand, not taken from the model's answer. That matters: a model answer that's wrong can't pass by matching itself. The test runs the reference SQL on the same database, then compares the names.
+
+**What it means.** The reference SQL is the test's source of truth. If a complex test fails, first check that the reference SQL is right, then check the model's SQL and answer.
 
 ```mermaid
 flowchart LR
@@ -167,7 +302,23 @@ flowchart LR
     EXP --> CHK
 ```
 
+### Known failures
+
+**What we did.** Left the failing complex tests failing, on purpose, so the real problems stay visible. On the last runs, 4 or 5 of the 10 failed each time.
+
+**How it works.** The failures come from two places:
+- The model's SQL sometimes adds `OR due_date IS NULL` to "due today or earlier". That pulls in tasks with no deadline.
+- The answer step sometimes drops rows, or contradicts them. One answer said "Maya has no tasks due today or earlier" and then listed two tasks.
+
+Two prompt changes were tried and didn't help. One added "include every row" to the answer prompt, and the failures didn't drop. It was reverted.
+
+**What it means.** The app isn't reliable on harder questions yet. The next step is to fix the prompts, then rerun the live tests several times to confirm the fix holds.
+
 ## 6. Test cases
+
+**What we did.** Chose six prompts that cover the checklist: list all tasks, due today, yesterday, a Hinglish phrase, and done or not done.
+
+**How it works.** Each prompt has a fixed set of expected tasks, shown below.
 
 | Prompt | Meaning | Expected tasks |
 |---|---|---|
@@ -178,11 +329,13 @@ flowchart LR
 | `Which tasks are done?` | `status = 'closed'` | Call dentist, Send invoice, Backup database |
 | `Which tasks are not done yet?` | `status = 'open'` | the other 12 |
 
-The complex questions are listed in `tests/test_complex_questions.py`, next to their reference SQL.
+**What it means.** These are the tests that tell you the app works for the cases you care about. The complex tests in section 5 go further, but these six are the ones to trust first.
 
 ## 7. Task status
 
-Every task is either **open** (not done) or **closed** (done). The `status` column holds one of those two values. A new task starts as `open` because that's the column's default.
+**What we did.** Added a `status` column with two allowed values, `open` and `closed`. Three sample tasks are closed: Call dentist, Send invoice and Backup database. The SQL prompt learned to filter by status.
+
+**How it works.** A new task starts as `open`, because that's the column's default. The `CHECK` constraint rejects any other value. Rule 5 in the SQL prompt maps words to values: done, finished, complete and closed mean `closed`; not done, pending, open and remaining mean `open`. The rule filters by status only when the question asks about done or not done.
 
 ```mermaid
 stateDiagram-v2
@@ -190,12 +343,6 @@ stateDiagram-v2
     open --> closed: marked done (UPDATE in the SQL console, for now)
     closed --> open: reopened (UPDATE in the SQL console, for now)
 ```
-
-**Not built yet.** The app only reads status. Nothing in the server or the chat changes it, so marking a task done means running an `UPDATE` in the console, as the sample data does.
-
-**Allowed values.** The schema rejects anything else with a `CHECK` constraint, so a typo like `maybe` fails at the database, not later in the app. The test `tests/test_schema.py` checks this.
-
-**Asking about it.** The SQL prompt (rule 5 in `sys_prompt.md`) maps words to values: done, finished, complete and closed mean `closed`; not done, pending, open and remaining mean `open`. It filters by status only when the question asks about done or not done, so "List my kaams" still returns every task.
 
 ```mermaid
 flowchart TD
@@ -205,4 +352,4 @@ flowchart TD
     D -->|no| A["No status filter"]
 ```
 
-**In the answer.** The answer model is told each row's columns, so it can tell which value is the status and writes `open` or `closed` after each description.
+**What it means.** The app can read status but can't change it. Nothing in the server or the chat marks a task done. That's the next thing to build if you want to change status from the app. Until then, use the console. The rule only filters when status is asked about, so "List my kaams" still returns all 15 tasks.
