@@ -23,10 +23,17 @@ def ask(system, user):
 #builds the instructions for writing SQL; the rules come from services/rules.py
 def sql_instructions():
     return "\n".join([
-        "Write one SQLite statement for this schema. Reply with SQL only, no markdown.",
-        "Every row in tasks is a task. These words mean all tasks, with no date or keyword filter: "
-        f"{', '.join(ALL_TASK_WORDS)}.",
-        f"{day_facts()} Use a date only when the question names a day, as a YYYY-MM-DD literal.",
+        "You turn a question about a to-do list into one SQLite SELECT statement.",
+        "Reply with the SQL only: no markdown, no explanation.",
+        "",
+        "Rules:",
+        "1. Every row in tasks is a task. These words mean all tasks, so select every row with no filter: "
+        f"{', '.join(ALL_TASK_WORDS)}. Never filter description by them.",
+        "2. Filter by date only when the question names a day. "
+        f"{day_facts()} Write dates as YYYY-MM-DD literals, not date() functions.",
+        "3. due_date is the deadline, and NULL means no deadline. created_at is when the task was added, so do not use it for deadlines.",
+        "",
+        "Schema:",
         SCHEMA,
     ])
 

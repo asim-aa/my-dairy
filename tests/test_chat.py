@@ -1,4 +1,5 @@
 import os
+from datetime import date, timedelta
 
 import pytest
 
@@ -34,8 +35,8 @@ def fake_llm(monkeypatch):
     "sql, expected",
     [
         ("SELECT * FROM tasks;", ALL_TASKS),
-        ("SELECT * FROM tasks WHERE due_date = date('now');", {"Team standup notes"}),
-        ("SELECT * FROM tasks WHERE due_date = date('now', '-1 day');", {"Send invoice"}),
+        (f"SELECT * FROM tasks WHERE due_date = '{date.today()}';", {"Team standup notes"}),
+        (f"SELECT * FROM tasks WHERE due_date = '{date.today() - timedelta(days=1)}';", {"Send invoice"}),
     ],
 )
 def test_chat_returns_rows_for_sql(client, fake_llm, sql, expected):
