@@ -51,7 +51,7 @@ sequenceDiagram
 
 **Business logic.** The rules that decide what the app does, kept apart from how it's connected to the outside world. Here the rules are "kaam means all tasks" and "kal means yesterday". They live in `src/services/rules.py`, which computes today's date and the "kal" date in Python. The model gets those dates as literal values, so it doesn't have to work them out. Keeping these in one place means a rule change touches one spot.
 
-**Writing the SQL prompt.** The prompt is the instruction the model reads before it sees your question. `sql_instructions()` in `src/llm/text2sql.py` builds it from three parts:
+**Writing the SQL prompt.** The prompt is the instruction the model reads before it sees your question. The text lives in `src/llm/sys_prompt.md`. `sql_instructions()` in `src/llm/text2sql.py` fills its three placeholders:
 1. Numbered rules: every row is a task, whole-table words mean no filter, filter by date only when a day is named, and use `due_date` (not `created_at`) for deadlines.
 2. Date facts computed in Python, such as "Today is 2026-12-20" and "kal means 2026-12-19".
 3. The schema from `schema.sql`.
