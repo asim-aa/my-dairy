@@ -11,4 +11,12 @@ INSERT INTO tasks (description, due_date, assignee) VALUES
     ('Write diary entry',  NULL,                               NULL),
     ('Pay rent',           date('now', 'localtime', '+7 day'), 'Sara'),
     ('Send invoice',       date('now', 'localtime', '-1 day'), 'Ali'),
-    ('Team standup notes', date('now', 'localtime'),           'Maya');
+    ('Team standup notes', date('now', 'localtime'),           'Maya'),
+    ('Prepare presentation slides', date('now', 'localtime', '+5 day'),  'Sara'),
+    ('Organize team building event', NULL,                              'Ali'),
+    ('Update website content',      date('now', 'localtime', '+12 day'), 'Maya'),
+    ('Review project budget',       date('now', 'localtime', '-15 day'), NULL),
+    ('Schedule client meeting',     date('now', 'localtime', '+9 day'),  'Sara'),
+    ('Clean office kitchen',        NULL,                               NULL),
+    ('Backup database',             date('now', 'localtime', '-8 day'),  'Ali'),
+    ('Draft newsletter content',    date('now', 'localtime', '+27 day'), 'Maya');

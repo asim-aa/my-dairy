@@ -13,6 +13,14 @@ ALL_TASKS = {
     "Pay rent",
     "Send invoice",
     "Team standup notes",
+    "Prepare presentation slides",
+    "Organize team building event",
+    "Update website content",
+    "Review project budget",
+    "Schedule client meeting",
+    "Clean office kitchen",
+    "Backup database",
+    "Draft newsletter content",
 }
 
 
@@ -42,7 +50,8 @@ def fake_llm(monkeypatch):
         ("SELECT * FROM tasks;", ALL_TASKS),
         (f"SELECT * FROM tasks WHERE due_date = '{date.today()}';", {"Team standup notes"}),
         (f"SELECT * FROM tasks WHERE due_date = '{date.today() - timedelta(days=1)}';", {"Send invoice"}),
-        ("SELECT * FROM tasks WHERE assignee = 'Sara';", {"Buy milk", "Pay rent"}),
+        ("SELECT * FROM tasks WHERE assignee = 'Sara';",
+         {"Buy milk", "Pay rent", "Prepare presentation slides", "Schedule client meeting"}),
     ],
 )
 def test_chat_answer_contains_the_matching_tasks(client, fake_llm, sql, expected):
