@@ -51,6 +51,23 @@ sequenceDiagram
 
 **Business logic.** The rules that decide what the app does, kept apart from how it's connected to the outside world. Here the rules are "kaam means all tasks" and "kal means yesterday". They live in `src/services/rules.py`, which computes today's date and the "kal" date in Python. The model gets those dates as literal values, so it doesn't have to work them out. Keeping these in one place means a rule change touches one spot.
 
+**Writing the SQL prompt.** The prompt is the instruction the model reads before it sees your question. `sql_instructions()` in `src/llm/text2sql.py` builds it from three parts:
+1. Numbered rules: every row is a task, whole-table words mean no filter, filter by date only when a day is named, and use `due_date` (not `created_at`) for deadlines.
+2. Date facts computed in Python, such as "Today is 2026-12-20" and "kal means 2026-12-19".
+3. The schema from `schema.sql`.
+
+The model writes SQL only. It doesn't work out the dates, and it never sees the Python code.
+
+```mermaid
+flowchart LR
+    RULES["services/rules.py: ALL_TASK_WORDS, day_facts()"] --> INS["sql_instructions()"]
+    SCH["schema.sql"] --> INS
+    INS --> SYS["System prompt"]
+    Q["Your question"] --> LLM["Model: gpt-4.1-mini"]
+    SYS --> LLM
+    LLM --> SQL["One SELECT statement"]
+```
+
 **LangChain.** A Python toolkit for working with language models. It gives every model the same interface, so swapping providers is a one-line change. The model here is `gpt-4.1-mini`, called through `ChatOpenAI` in `src/llm/text2sql.py`.
 
 **Model.** A language model reads text and writes text. In this app it's used twice per request:
@@ -80,8 +97,18 @@ erDiagram
         INTEGER id PK
         TEXT description "required"
         TEXT due_date "YYYY-MM-DD, may be empty"
-        TEXT created_at "defaults to today"
+        TEXT created_at "defaults to today (local date)"
     }
+```
+
+**Dates and time zones.** SQLite's `date('now')` returns the UTC date, while Python's `date.today()` returns your local date. Near midnight they can differ. That's what caused the earlier failures: the sample data used the UTC date, but the model was told the local date. The fix is `date('now', 'localtime')` in `schema.sql` and `sample-data.sql`, so both sides use your computer's date.
+
+```mermaid
+flowchart TD
+    CLK["Clock: 17:11 PST on Dec 20 (UTC is already Dec 21)"] --> LT["Local date: 2026-12-20"]
+    CLK --> UTC["SQLite date('now'): 2026-12-21"]
+    LT --> PY["Python date.today() and date('now', 'localtime') agree"]
+    UTC --> BAD["Sample data one day off from the model's today"]
 ```
 
 **Sample test data.** Fake rows you load for testing, so you never use real data. They live in `src/database/sample-data.sql`. Good sample data includes edge cases, such as a task with no due date.
@@ -109,7 +136,7 @@ flowchart LR
 
 ## 5. Tests
 
-- **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith. They also check the rules in `tests/test_rules.py`, such as "kal" resolving to yesterday's date.
+- **Offline tests** replace the model with fixed SQL. They check the endpoint and the database, and they send nothing to OpenAI or LangSmith. They also check the rules in `tests/test_rules.py`: "kal" resolves to yesterday's date, and the prompt includes the rules. The offline SQL uses literal dates from Python, the same form the model is asked to write.
 - **Live tests** call the real model with the three test cases (`RUN_LIVE=1`). They check that the model's SQL returns the right rows. They cost money and are non-deterministic.
 
 ## 6. Test cases
