@@ -14,9 +14,13 @@ ALL_TASKS = {
     "Send invoice",
     "Team standup notes",
 }
-# Each row is [id, description, due_date, created_at]
-def descriptions(resp):
-    return {row[1] for row in resp.json()["rows"]}
+
+
+def assert_answer_names(resp, expected):
+    """The answer text must mention exactly the expected tasks."""
+    text = resp.json()["answer"]
+    mentioned = {name for name in ALL_TASKS if name in text}
+    assert mentioned == expected
 
 
 @pytest.fixture
@@ -26,7 +30,8 @@ def fake_llm(monkeypatch):
 
     def use(sql):
         monkeypatch.setattr(sever, "text_to_sql", lambda question: sql)
-        monkeypatch.setattr(sever, "rows_to_text", lambda question, rows: "fake answer")
+        # Fake answer: one task name per line, so the test can see which rows reached the answer.
+        monkeypatch.setattr(sever, "rows_to_text", lambda question, rows: "\n".join(row[1] for row in rows))
 
     return use
 
@@ -39,11 +44,17 @@ def fake_llm(monkeypatch):
         (f"SELECT * FROM tasks WHERE due_date = '{date.today() - timedelta(days=1)}';", {"Send invoice"}),
     ],
 )
-def test_chat_returns_rows_for_sql(client, fake_llm, sql, expected):
+def test_chat_answer_contains_the_matching_tasks(client, fake_llm, sql, expected):
     fake_llm(sql)
     resp = client.post("/chat", json={"prompt": "anything"})
     assert resp.status_code == 200
-    assert descriptions(resp) == expected
+    assert_answer_names(resp, expected)
+
+
+def test_response_has_answer_and_sql_only(client, fake_llm):
+    fake_llm("SELECT * FROM tasks;")
+    body = client.post("/chat", json={"prompt": "anything"}).json()
+    assert set(body) == {"answer", "sql"}
 
 
 def test_bad_sql_returns_400(client, fake_llm):
@@ -73,4 +84,4 @@ live = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIV
 def test_live_model_answers_test_cases(client, prompt, expected):
     resp = client.post("/chat", json={"prompt": prompt})
     assert resp.status_code == 200
-    assert descriptions(resp) == expected
+    assert_answer_names(resp, expected)

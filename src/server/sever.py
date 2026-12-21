@@ -28,4 +28,4 @@ def run_user_prompt(request: UserRequest):
         answer = rows_to_text(request.prompt, rows)
     except sqlite3.Error as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"answer": answer, "sql": sql, "rows": rows}
+    return {"answer": answer, "sql": sql}

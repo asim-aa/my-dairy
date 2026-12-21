@@ -31,7 +31,14 @@ def text_to_sql(question):
     sql = ask(sql_instructions(), question)
     return sql.strip("`").removeprefix("sql").strip()
 
-# sends original question and database rows to AI, and returns a plain-English summary
+ANSWER_INSTRUCTIONS = (
+    "Answer the question using only the given rows. "
+    "Start with one short line. Then give one bullet per row: "
+    "- description (due YYYY-MM-DD), or (no due date) when due_date is null. "
+    "If there are no rows, reply exactly: No tasks found."
+)
+
+# sends original question and database rows to AI, and returns a formatted summary
 @traceable(name="rows_to_text")
 def rows_to_text(question, rows):
-    return ask("Answer the question briefly using only the given rows.", f"Question: {question}\nRows: {rows}")
+    return ask(ANSWER_INSTRUCTIONS, f"Question: {question}\nRows: {rows}")
