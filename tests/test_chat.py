@@ -52,6 +52,9 @@ def fake_llm(monkeypatch):
         (f"SELECT * FROM tasks WHERE due_date = '{date.today() - timedelta(days=1)}';", {"Send invoice"}),
         ("SELECT * FROM tasks WHERE assignee = 'Sara';",
          {"Buy milk", "Pay rent", "Prepare presentation slides", "Schedule client meeting"}),
+        ("SELECT * FROM tasks WHERE status = 'closed';", {"Call dentist", "Send invoice", "Backup database"}),
+        ("SELECT * FROM tasks WHERE status = 'open';",
+         ALL_TASKS - {"Call dentist", "Send invoice", "Backup database"}),
     ],
 )
 def test_chat_answer_contains_the_matching_tasks(client, fake_llm, sql, expected):
@@ -89,6 +92,9 @@ live = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIV
         ("List my tasks due today", {"Team standup notes"}),
         ("kal ka kaam", {"Send invoice"}),
         ("mere kaam dikhao", ALL_TASKS),
+        ("Which tasks are done?", {"Call dentist", "Send invoice", "Backup database"}),
+        ("Which tasks are not done yet?",
+         ALL_TASKS - {"Call dentist", "Send invoice", "Backup database"}),
     ],
 )
 def test_live_model_answers_test_cases(client, prompt, expected):

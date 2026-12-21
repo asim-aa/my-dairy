@@ -3,5 +3,6 @@ CREATE TABLE tasks (
     description TEXT NOT NULL,
     due_date TEXT,
     created_at TEXT NOT NULL DEFAULT (date('now', 'localtime')),
-    assignee TEXT
+    assignee TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed'))
 );

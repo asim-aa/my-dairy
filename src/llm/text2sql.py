@@ -33,8 +33,9 @@ def text_to_sql(question):
 
 ANSWER_INSTRUCTIONS = (
     "Answer the question using only the given rows. "
+    "Each row is a task: id, description, due_date, created_at, assignee, status. "
     "Start with one short line. Then give one bullet per row: "
-    "- description (due YYYY-MM-DD), or (no due date) when due_date is null. "
+    "- description: status, due YYYY-MM-DD or (no due date) when due_date is null. "
     "If there are no rows, reply exactly: No tasks found."
 )
 

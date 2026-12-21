@@ -20,3 +20,6 @@ INSERT INTO tasks (description, due_date, assignee) VALUES
     ('Clean office kitchen',        NULL,                               NULL),
     ('Backup database',             date('now', 'localtime', '-8 day'),  'Ali'),
     ('Draft newsletter content',    date('now', 'localtime', '+27 day'), 'Maya');
+
+-- New tasks start as 'open' (the column default). These three are marked done, so "done" queries have rows.
+UPDATE tasks SET status = 'closed' WHERE description IN ('Call dentist', 'Send invoice', 'Backup database');

@@ -107,6 +107,7 @@ erDiagram
         TEXT due_date "YYYY-MM-DD, may be empty"
         TEXT created_at "defaults to today (local date)"
         TEXT assignee "person's name, may be empty"
+        TEXT status "open or closed, defaults to open"
     }
 ```
 
@@ -151,7 +152,7 @@ flowchart LR
 - **Live tests** call the real model (`RUN_LIVE=1`). They check that the answer names the right tasks. They cost money and are non-deterministic.
 - **Complex live tests** (`tests/test_complex_questions.py`) are 10 harder questions, drafted by the model and adjusted to the sample data. Each expected answer comes from a reference SQL query written by hand, never from the model's answer, so a wrong model answer can't pass by matching itself.
 
-**Known failures.** On the last runs, 4 of the 10 complex questions failed each time. They're left failing on purpose, to show the real problems:
+**Known failures.** On the last runs, 4 or 5 of the 10 complex questions failed each time. They're left failing on purpose, to show the real problems:
 - The model's SQL sometimes adds `OR due_date IS NULL`, which pulls in tasks with no deadline.
 - The answer step sometimes drops rows, or contradicts them ("Maya has no tasks due today or earlier", followed by two tasks).
 
@@ -174,5 +175,34 @@ flowchart LR
 | `List my tasks due today` | `due_date = today` | Team standup notes |
 | `kal ka kaam` | `due_date = yesterday` | Send invoice |
 | `mere kaam dikhao` | "show my tasks" | all 15 |
+| `Which tasks are done?` | `status = 'closed'` | Call dentist, Send invoice, Backup database |
+| `Which tasks are not done yet?` | `status = 'open'` | the other 12 |
 
 The complex questions are listed in `tests/test_complex_questions.py`, next to their reference SQL.
+
+## 7. Task status
+
+Every task is either **open** (not done) or **closed** (done). The `status` column holds one of those two values. A new task starts as `open` because that's the column's default.
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: task created (default)
+    open --> closed: marked done (UPDATE in the SQL console, for now)
+    closed --> open: reopened (UPDATE in the SQL console, for now)
+```
+
+**Not built yet.** The app only reads status. Nothing in the server or the chat changes it, so marking a task done means running an `UPDATE` in the console, as the sample data does.
+
+**Allowed values.** The schema rejects anything else with a `CHECK` constraint, so a typo like `maybe` fails at the database, not later in the app. The test `tests/test_schema.py` checks this.
+
+**Asking about it.** The SQL prompt (rule 5 in `sys_prompt.md`) maps words to values: done, finished, complete and closed mean `closed`; not done, pending, open and remaining mean `open`. It filters by status only when the question asks about done or not done, so "List my kaams" still returns every task.
+
+```mermaid
+flowchart TD
+    Q["Question"] --> D{"Asks about done or not done?"}
+    D -->|"done, finished, closed"| C["WHERE status = 'closed'"]
+    D -->|"not done, pending, open"| O["WHERE status = 'open'"]
+    D -->|no| A["No status filter"]
+```
+
+**In the answer.** The answer model is told each row's columns, so it can tell which value is the status and writes `open` or `closed` after each description.
