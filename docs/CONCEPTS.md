@@ -106,6 +106,7 @@ The rules in the file, in order:
 3. `due_date` is the deadline. `created_at` is not a deadline.
 4. Filter by `assignee` only when the question names a person.
 5. Filter by `status` only when the question asks about done or not done.
+6. Synonyms: when the question uses a word from the synonym list in `services/rules.py` (`demo` means `presentation`), search the description for both words with `LIKE` joined by `OR`. The synonym list is business logic, so it lives in code, and the prompt gets it through `{synonym_facts}`.
 
 ```mermaid
 flowchart LR
@@ -316,7 +317,7 @@ Two prompt changes were tried and didn't help. One added "include every row" to 
 
 ## 6. Test cases
 
-**What we did.** Chose six prompts that cover the checklist: list all tasks, due today, yesterday, a Hinglish phrase, and done or not done.
+**What we did.** Chose seven prompts that cover the checklist: list all tasks, due today, yesterday, a Hinglish phrase, done or not done, and a synonym.
 
 **How it works.** Each prompt has a fixed set of expected tasks, shown below.
 
@@ -328,8 +329,9 @@ Two prompt changes were tried and didn't help. One added "include every row" to 
 | `mere kaam dikhao` | "show my tasks" | all 15 |
 | `Which tasks are done?` | `status = 'closed'` | Call dentist, Send invoice, Backup database |
 | `Which tasks are not done yet?` | `status = 'open'` | the other 12 |
+| `are there any Demo task` | synonym: `demo` or `presentation` in description | Prepare presentation slides |
 
-**What it means.** These are the tests that tell you the app works for the cases you care about. The complex tests in section 5 go further, but these six are the ones to trust first.
+**What it means.** These are the tests that tell you the app works for the cases you care about. The complex tests in section 5 go further, but these seven are the ones to trust first.
 
 ## 7. Task status
 

@@ -55,6 +55,8 @@ def fake_llm(monkeypatch):
         ("SELECT * FROM tasks WHERE status = 'closed';", {"Call dentist", "Send invoice", "Backup database"}),
         ("SELECT * FROM tasks WHERE status = 'open';",
          ALL_TASKS - {"Call dentist", "Send invoice", "Backup database"}),
+        ("SELECT * FROM tasks WHERE description LIKE '%demo%' OR description LIKE '%presentation%';",
+         {"Prepare presentation slides"}),
     ],
 )
 def test_chat_answer_contains_the_matching_tasks(client, fake_llm, sql, expected):
@@ -93,6 +95,7 @@ live = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIV
         ("kal ka kaam", {"Send invoice"}),
         ("mere kaam dikhao", ALL_TASKS),
         ("Which tasks are done?", {"Call dentist", "Send invoice", "Backup database"}),
+        ("are there any Demo task", {"Prepare presentation slides"}),
         ("Which tasks are not done yet?",
          ALL_TASKS - {"Call dentist", "Send invoice", "Backup database"}),
     ],

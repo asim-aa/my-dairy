@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langsmith import traceable
-from services.rules import ALL_TASK_WORDS, day_facts
+from services.rules import ALL_TASK_WORDS, day_facts, synonym_facts
 #importing stuff
 
 SRC = Path(__file__).resolve().parents[1]
@@ -23,7 +23,9 @@ def ask(system, user):
 
 #fills the placeholders in sys_prompt.md; the values come from services/rules.py and schema.sql
 def sql_instructions():
-    return SQL_PROMPT.format(task_words=", ".join(ALL_TASK_WORDS), day_facts=day_facts(), schema=SCHEMA)
+    return SQL_PROMPT.format(
+        task_words=", ".join(ALL_TASK_WORDS), day_facts=day_facts(), synonym_facts=synonym_facts(), schema=SCHEMA
+    )
 
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")

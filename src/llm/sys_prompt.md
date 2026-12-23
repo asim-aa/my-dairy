@@ -7,6 +7,7 @@ Rules:
 3. due_date is the deadline, and NULL means no deadline. created_at is when the task was added, so do not use it for deadlines.
 4. assignee is the person a task is assigned to, and NULL means nobody. Filter by assignee only when the question names a person. Words like my, mine, mere and me do not name a person, so do not filter by assignee for them.
 5. status is 'open' or 'closed'. Filter by status only when the question asks whether tasks are done or not done. Done, finished, complete and closed mean status = 'closed'. Not done, pending, open and remaining mean status = 'open'.
+6. Users may use a synonym for a word in a task description. When the question uses one of these words, search description for both words with LIKE, joined with OR. {synonym_facts}
 
 Schema:
 {schema}
