@@ -486,3 +486,38 @@ The complex tests weren't rerun on this branch before the fixes, so we can't say
 - **The vectors and the model must match.** Changing the embedding model means running the backfill for every task again.
 - **It costs more than the synonym rule.** Each question makes a topic call and an embedding call on top of the SQL and answer calls. The synonym rule in PR #1 is a fixed rule with no extra calls. It's simpler and more predictable, but it only covers the synonyms someone wrote down.
 - **Not merged.** PR #2 is a draft. It depends on the same rule-6 and SQL-prompt files as PR #1, so the two may conflict if both are merged.
+
+### Round 2: the RAG questions
+
+**The issue.** We added five questions that should find tasks by meaning, not by words: grocery shopping, financial obligations, communicating with customers, business materials, and IT infrastructure maintenance. At first none of them passed (0 of 5). For each question, the candidate list was empty, so the SQL step had nothing to filter on and the answer named no tasks.
+
+**Why it happened.** The 0.45 cutoff was chosen from the "Demo" case, where one task scored 0.53. The other questions scored between about 0.28 and 0.41, so every task fell below the cutoff. The cutoff was tuned on one case and didn't hold for the others.
+
+**What we tried, and what each showed.**
+
+| Try | Where | What it showed |
+|---|---|---|
+| Keyword expansion: the model writes about 6 related phrases per task, and we embed them with the description. | Scratch scripts, not in the repo | "Buy milk" scored 0.50 for grocery shopping, up from 0.38. "Demo" passed at a 0.35 cutoff. No single cutoff passed all six questions. |
+| Recall check: does the top 5 contain every expected task? | Scratch scripts | Yes, for all six questions. Retrieval was not the problem; choosing among the candidates was. |
+| Model judge: give the model the top 5 and ask which match. | Scratch scripts | 2 of 6 right on both runs. For "Demo" it returned nothing, because the prompt said "reply with nothing if none match" and the model didn't count "presentation" as a match for "demo". |
+| Richer data: fuller descriptions, a `tags` column, and 5 new tasks. | Committed in `49e113c` | Scores went up. "Pay electricity bill" reached 0.57 for financial obligations. 3 of 6 RAG questions passed. |
+
+Only the data change is in the repo. The keyword and judge experiments were scratch scripts. We decided against building them until the data change was tested.
+
+**How we resolved what we could.**
+- **Data.** Descriptions now start with the task name and add detail, and each task has tags. The tags are embedded with the description. This was the most direct fix, because it gave the vectors more words that match how people ask. The tags are hand-written, so they need review when the data changes.
+- **A test bug we found.** After the data change, 8 complex-question tests failed. The expected names came from the full descriptions, but the answer check looks for the short names. Each description now maps back to its name with `startswith`. Complex failures went back to 4, the known intermittent group.
+
+**What is still open.** Three RAG questions still fail, and none of them is resolved yet.
+- **Financial obligations.** "Pay electricity bill" is a real match that the expected set doesn't include. The expected set needs a decision.
+- **Communicating with customers.** "Send invoice" scores 0.39, just below the cutoff.
+- **Business materials.** The best scores are about 0.39, so the cutoff drops all of them.
+
+The options are a model judge over the top 5, a relative cutoff, or a lower absolute cutoff. A lower cutoff would also let in tasks the expected sets don't list.
+
+**Latest results** (commit `49e113c`):
+
+| Check | Result |
+|---|---|
+| Offline suite | 17 passed, 22 skipped (the live tests) |
+| Full live suite | 32 passed, 7 failed: 4 complex-question tests (the known intermittent group), 3 RAG questions (open) |
