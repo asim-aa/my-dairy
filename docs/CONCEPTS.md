@@ -28,6 +28,9 @@ Every section uses the same three parts:
 | `32a7f3a` | Added 10 complex live tests with hand-written reference SQL |
 | `915547f` | Updated this document for the changes above |
 | `a067282` | Added task status (`open` or `closed`) |
+| `efeb0f0` | Added search by meaning over task descriptions (first version) |
+| `a40afd7` | Embedded the question's topic instead of the whole question |
+| `9cc43d4` | Fixed the Demo search: similarity cutoff, temperature 0, clearer rules and answer |
 
 ## 1. The big picture
 
@@ -49,7 +52,7 @@ flowchart LR
     S -.->|traces| LS[LangSmith]
 ```
 
-**What it means.** The model never touches the database directly. It writes one SQL statement, the app runs it, and the model only reads the result. Each arrow can be checked on its own: the schema says what the database should hold, the console shows what it does hold, and LangSmith shows what the model did.
+**What it means.** The model never touches the database directly. It writes one SQL statement, the app runs it, and the model only reads the result. Each arrow can be checked on its own: the schema says what the database should hold, the console shows what it does hold, and LangSmith shows what the model did. Section 8 adds one step before the SQL: a search by meaning that picks candidate tasks.
 
 ## 2. Client
 
@@ -106,6 +109,7 @@ The rules in the file, in order:
 3. `due_date` is the deadline. `created_at` is not a deadline.
 4. Filter by `assignee` only when the question names a person.
 5. Filter by `status` only when the question asks about done or not done.
+6. When the question names a subject, filter by the ids of the tasks that are close in meaning (section 8). Never match descriptions with `LIKE` in that case.
 
 ```mermaid
 flowchart LR
@@ -138,7 +142,7 @@ flowchart TD
 
 **What we did.** Changed the answer to a short opening line followed by one bullet per row. Each bullet shows the description, the status, and the due date or `(no due date)`.
 
-**How it works.** `ANSWER_INSTRUCTIONS` in `text2sql.py` gives the model the rows and the column order: id, description, due_date, created_at, assignee, status. The model writes the answer from those rows only.
+**How it works.** `ANSWER_INSTRUCTIONS` in `text2sql.py` gives the model the rows and the column order: id, description, due_date, created_at, assignee, status. The model writes the answer from those rows only. The "No tasks found." reply applies only when the rows list is empty `[]`. If there is any row, the model must list it.
 
 ```mermaid
 flowchart LR
@@ -161,9 +165,9 @@ flowchart LR
 
 **What we did.** Used the model for two jobs, and kept them separate.
 
-**How it works.** One call turns the question into SQL. A second call turns the rows into an answer. Neither call sees the other's prompt.
+**How it works.** One call turns the question into SQL. A second call turns the rows into an answer. Neither call sees the other's prompt. Search by meaning (section 8) adds a topic call before the SQL call, and an embedding model that turns text into numbers. All model calls use `temperature=0`, which is set once on the shared `ChatOpenAI` object in `text2sql.py`.
 
-**What it means.** The two jobs fail differently. Bad SQL shows up as a wrong or empty result. A bad answer with correct rows shows up as a wrong sentence. LangSmith tells them apart.
+**What it means.** The jobs fail differently. Bad SQL shows up as a wrong or empty result. A bad answer with correct rows shows up as a wrong sentence. LangSmith tells them apart. Temperature 0 makes the same question give the same answer more often. It doesn't guarantee an identical answer every time.
 
 ### LangSmith traces
 
@@ -194,7 +198,7 @@ flowchart TD
 
 ### Schema
 
-**What we did.** Wrote the table definition in `src/database/schema.sql`. It has grown over time: the assignee column (`2f914e6`) and the status column (`a067282`).
+**What we did.** Wrote the table definition in `src/database/schema.sql`. It has grown over time: the assignee column (`2f914e6`), the status column (`a067282`), and the `task_embeddings` table for search by meaning (section 8).
 
 **How it works.**
 
@@ -208,6 +212,11 @@ erDiagram
         TEXT assignee "person's name, may be empty"
         TEXT status "open or closed, defaults to open"
     }
+    TASK_EMBEDDINGS {
+        INTEGER task_id PK "references tasks.id"
+        TEXT vector "JSON list of numbers"
+    }
+    TASKS ||--o| TASK_EMBEDDINGS : "has one vector"
 ```
 
 **What it means.** The model can only use columns that exist here, so the schema is the first thing to check when a query fails. A `CHECK` constraint on `status` rejects any value except `open` or `closed`, so a typo like `maybe` fails in the database.
@@ -275,13 +284,15 @@ flowchart LR
 
 **How it works.** The `fake_llm` fixture in `tests/test_chat.py` swaps out `text_to_sql` and `rows_to_text`. Each test gives the endpoint a fixed SQL statement and checks which tasks reached the answer. The fake answer lists one task per line, so the test can see exactly which rows came back.
 
-**What it means.** These tests check the endpoint and the database, not the model. They run in under a second and cost nothing, so they're the ones to run on every change. They also cover the status filter, the `CHECK` constraint in `tests/test_schema.py`, and the date rules in `tests/test_rules.py`.
+**What it means.** These tests check the endpoint and the database, not the model. They run in under a second and cost nothing, so they're the ones to run on every change. They also cover the status filter, the `CHECK` constraint in `tests/test_schema.py`, the date rules in `tests/test_rules.py`, and the search by meaning in `tests/test_embeddings.py`. That file uses a fake 2-number embedding, so it doesn't call OpenAI.
 
 ### Live tests
 
 **What we did.** Wrote tests that call the real model. They run only when `RUN_LIVE=1` is set.
 
 **How it works.** Each test sends a prompt to `/chat` and checks that the names in the answer match the expected tasks. A name counts as mentioned if it appears in the answer text.
+
+The live Demo test in `tests/test_embeddings.py` checks the synonym case against the real model.
 
 **What it means.** They cost money, and the model isn't deterministic. A single pass doesn't prove much, so we run them more than once. Two passes on the same day still isn't a guarantee.
 
@@ -318,7 +329,7 @@ Two prompt changes were tried and didn't help. One added "include every row" to 
 
 **What we did.** Chose six prompts that cover the checklist: list all tasks, due today, yesterday, a Hinglish phrase, and done or not done.
 
-**How it works.** Each prompt has a fixed set of expected tasks, shown below.
+**How it works.** Each prompt has a fixed set of expected tasks, shown below. The last row is the synonym case from section 8, which is tested separately.
 
 | Prompt | Meaning | Expected tasks |
 |---|---|---|
@@ -328,6 +339,7 @@ Two prompt changes were tried and didn't help. One added "include every row" to 
 | `mere kaam dikhao` | "show my tasks" | all 15 |
 | `Which tasks are done?` | `status = 'closed'` | Call dentist, Send invoice, Backup database |
 | `Which tasks are not done yet?` | `status = 'open'` | the other 12 |
+| `are there any Demo task` | "demo" means "presentation" (search by meaning) | Prepare presentation slides |
 
 **What it means.** These are the tests that tell you the app works for the cases you care about. The complex tests in section 5 go further, but these six are the ones to trust first.
 
@@ -356,28 +368,116 @@ flowchart TD
 
 ## 8. Finding tasks by meaning (embeddings)
 
-**What we did.** Added a search by meaning. "Demo" should find "Prepare presentation slides", even though the words don't match. Each task description is turned into a list of numbers (an embedding) and stored in a `task_embeddings` table. A question's subject is compared with those numbers, and the closest tasks are handed to the SQL step as candidates.
+**What we did.** Added a search by meaning. "Demo" should find "Prepare presentation slides", even though the words don't match. Each task description is turned into a list of numbers (an embedding) and stored in a `task_embeddings` table. For each question, the subject is compared with those numbers, and the closest tasks are handed to the SQL step as candidates. The work is on branch `feature/semantic-search` (draft PR #2).
 
-**How it works.** There are three steps:
-1. **Topic.** The model pulls the subject out of the question and adds its synonyms, for example "demo presentation". Only that short text is embedded, so filler words like "are there any ... task" don't dilute the search.
-2. **Compare.** `similar_tasks()` in `src/database/embeddings.py` embeds the topic and computes a cosine score against every stored vector. Cosine measures how alike two vectors point: 1 means the same meaning, 0 means unrelated.
-3. **Cutoff.** Only tasks scoring at least 0.45 are kept. For "demo presentation", "Prepare presentation slides" scores about 0.53, and the next task scores about 0.37. A fixed top-3 always sent unrelated tasks; the cutoff sends only real matches. Rule 6 in `sys_prompt.md` tells the SQL step to filter with `WHERE id IN (...)` on those ids, and never match the description with `LIKE`.
+### The concept
+
+**The problem.** The SQL step works on words. Ask for "Demo" and it searches for the text "demo". The task is stored as "Prepare presentation slides", so there's no match. A person knows the two mean the same thing. The database doesn't.
+
+**What an embedding is.** An embedding turns text into a list of numbers (a vector) so that texts with similar meaning get similar lists. "Demo" and "presentation" point in roughly the same direction. "Buy milk" points somewhere else.
+
+**How two embeddings are compared.** Cosine similarity measures the angle between two vectors:
+- 1.0 means the same direction (same meaning).
+- Near 0 means unrelated.
+
+The score is relative. It tells you which tasks are closest, not whether a task is a real match. That's why there's a cutoff.
+
+**The shape of the idea.**
+- **Once per task:** embed each description and store the vector. This is the backfill.
+- **Once per question:** embed the question's subject, score it against every stored vector, and keep the closest ones above the cutoff.
+- **Then:** pass those candidate ids to the SQL step, so the model filters on real ids instead of guessing words.
+
+Search by meaning doesn't replace the SQL. It only chooses which rows the SQL should look at.
+
+### How it works
+
+Three steps for each question:
+1. **Topic.** `topic_of()` asks the model for the subject and its synonyms. "are there any Demo task" becomes `demo presentation`. Filler words like "are there any" and "task" are gone, so they don't dilute the search.
+2. **Compare.** `similar_tasks()` embeds the topic and computes a cosine score against every stored vector.
+3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.45` are kept. For this data, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. Rule 6 in `sys_prompt.md` tells the SQL step to filter with `WHERE id IN (...)` on those ids, and never match descriptions with `LIKE`.
 
 ```mermaid
 flowchart TD
-    Q["Question: are there any Demo task"] --> T["Topic step: 'demo presentation'"]
+    Q["Question: are there any Demo task"] --> T["Topic call: 'demo presentation'"]
     T --> E["Embed topic (text-embedding-3-small)"]
     E --> C["Cosine score against each stored task vector"]
     C --> K{"Score at least 0.45?"}
     K -->|yes| ID["Candidate ids: 8"]
     K -->|no| NONE["No candidates"]
-    ID --> SQL["SQL step: WHERE id IN (8)"]
+    ID --> SQL["SQL call: WHERE id IN (8)"]
+    SQL --> ANS["Answer call: list the rows"]
 ```
 
-Embeddings are stored as JSON text, so they live in SQLite like everything else. Run `PYTHONPATH=src .venv/bin/python -m database.embeddings` after a database reset to fill in vectors for new tasks. The task vectors are only as current as that last run.
+Vectors are stored as JSON text, because SQLite has no vector type. `json.loads` turns them back into lists of floats when they're read.
 
-**What it means.**
-- Similarity is a score, not a rule. The 0.45 cutoff was chosen from the scores we saw for this data. A different question or a larger task list may need a different value. Check the scores again before you change it.
-- The topic step is a model call, so it can vary. We set `temperature=0` on the model, which makes the same question give the same answer much more often. It doesn't guarantee an identical answer every time.
-- The embedding model and the stored vectors must match. Changing the model means re-running the backfill for all tasks.
-- Offline tests use a fake 2-number embedding, so they check the logic (saving, ranking, the cutoff) without calling OpenAI. Only the live Demo test checks the real model.
+### Files
+
+| File | Job |
+|---|---|
+| [src/llm/embeddings.py](src/llm/embeddings.py) | `embed(text)`: sends text to OpenAI `text-embedding-3-small` and returns the vector. |
+| [src/database/embeddings.py](src/database/embeddings.py) | `cosine()`, `save_missing()` (backfill), `similar_tasks()` (search with cutoff). |
+| [src/database/schema.sql](src/database/schema.sql) | Adds the `task_embeddings(task_id, vector)` table. |
+| [src/llm/text2sql.py](src/llm/text2sql.py) | `topic_of()`, the topic step in `text_to_sql()`, the candidate list in `sql_instructions()`, and `temperature=0`. |
+| [src/llm/sys_prompt.md](src/llm/sys_prompt.md) | Rule 6: use the candidate ids for a named subject. |
+| [tests/test_embeddings.py](tests/test_embeddings.py) | Offline tests with a fake 2-number embedding, plus the live Demo test. |
+| [README.md](README.md) | The backfill command. |
+
+### Commands
+
+Run the backfill after every database reset, and after adding tasks:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m database.embeddings
+```
+
+`save_missing()` only embeds tasks that don't have a vector yet, so running it twice does no extra work. Each embedding call costs money, so the live Demo test calls OpenAI only when `RUN_LIVE=1` is set.
+
+### Key code
+
+```python
+# src/database/embeddings.py
+MIN_SIMILARITY = 0.45
+
+def similar_tasks(topic):
+    if not topic:
+        return []
+    q = embed(topic)
+    rows = execute_query("SELECT t.id, t.description, e.vector FROM tasks t JOIN task_embeddings e ON e.task_id = t.id")
+    scored = [(cosine(q, json.loads(vector)), task_id, description) for task_id, description, vector in rows]
+    related = sorted((s for s in scored if s[0] >= MIN_SIMILARITY), reverse=True)
+    return [(task_id, description) for _, task_id, description in related]
+```
+
+### How we got here
+
+Each fix answers one failure we saw:
+
+| What failed | Fix |
+|---|---|
+| Embedding the whole question: filler words drowned out "demo". | Embed only the topic the model extracts. |
+| The single word "demo" scored the presentation task below unrelated tasks. | The topic step also adds synonyms: "demo presentation". |
+| A fixed top 3 always sent unrelated tasks to the SQL step. | Cutoff at 0.45. |
+| The topic sometimes came back without "presentation". | `temperature=0` on the model. |
+| The SQL sometimes ignored the candidate ids and used `LIKE '%Demo task%'`. | Rule 6 forbids `LIKE` when candidate ids are given. |
+| The answer sometimes said "No Demo tasks found." and then listed a row. | "No tasks found." applies only when the rows list is empty. |
+| `text-embedding-3-large` didn't put the presentation task in the top 4. | Kept `text-embedding-3-small`; the large model did worse on this data. |
+
+### Testing
+
+Results on commit `9cc43d4`, run 2026-12-22:
+
+| Check | Result |
+|---|---|
+| Offline suite (`pytest -q`) | 17 passed, 17 skipped (the live tests) |
+| Live Demo test, repeated | 5 of 5 passed in a row, after the fixes. Earlier runs, before the fixes, failed. |
+| Full live suite (`RUN_LIVE=1 pytest -q`) | 29 passed, 5 failed. All 5 failures are complex-question tests from section 5, which were already intermittent. |
+
+The complex tests weren't rerun on this branch before the fixes, so we can't say whether the same 5 fail on `main`.
+
+### What it means
+
+- **Similarity is a score, not a rule.** The 0.45 cutoff comes from the scores for this data. A different question or a larger task list may need another value. Check the scores again before you change it.
+- **The topic step is a model call, so it can still vary.** `temperature=0` makes that rarer, not impossible. Live tests are the only check on it.
+- **The vectors and the model must match.** Changing the embedding model means running the backfill for every task again.
+- **It costs more than the synonym rule.** Each question makes a topic call and an embedding call on top of the SQL and answer calls. The synonym rule in PR #1 is a fixed rule with no extra calls. It's simpler and more predictable, but it only covers the synonyms someone wrote down.
+- **Not merged.** PR #2 is a draft. It depends on the same rule-6 and SQL-prompt files as PR #1, so the two may conflict if both are merged.
