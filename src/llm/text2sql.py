@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langsmith import traceable
+from database.embeddings import similar_tasks
 from services.rules import ALL_TASK_WORDS, day_facts
 #importing stuff
 
@@ -22,13 +23,16 @@ def ask(system, user):
     return (resp.content or "").strip()
 
 #fills the placeholders in sys_prompt.md; the values come from services/rules.py and schema.sql
-def sql_instructions():
-    return SQL_PROMPT.format(task_words=", ".join(ALL_TASK_WORDS), day_facts=day_facts(), schema=SCHEMA)
+def sql_instructions(similar):
+    listing = ", ".join(f"{task_id} ({description})" for task_id, description in similar) or "none"
+    return SQL_PROMPT.format(
+        task_words=", ".join(ALL_TASK_WORDS), day_facts=day_facts(), similar=listing, schema=SCHEMA
+    )
 
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")
 def text_to_sql(question):
-    sql = ask(sql_instructions(), question)
+    sql = ask(sql_instructions(similar_tasks(question)), question)
     return sql.strip("`").removeprefix("sql").strip()
 
 ANSWER_INSTRUCTIONS = (

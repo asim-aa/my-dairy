@@ -6,3 +6,8 @@ CREATE TABLE tasks (
     assignee TEXT,
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed'))
 );
+
+CREATE TABLE task_embeddings (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    vector TEXT NOT NULL
+);
