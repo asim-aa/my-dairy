@@ -20,10 +20,10 @@ def test_save_missing_stores_one_vector_per_task(client, monkeypatch):
     assert count == (15,)
 
 
-def test_similar_tasks_finds_the_closest_meaning(client, monkeypatch):
+def test_similar_tasks_keeps_only_the_related_task(client, monkeypatch):
     monkeypatch.setattr(embeddings, "embed", fake_embed)
     embeddings.save_missing()
-    assert embeddings.similar_tasks("demo", limit=1)[0][1] == "Prepare presentation slides"
+    assert embeddings.similar_tasks("demo") == [(8, "Prepare presentation slides")]
 
 
 def test_similar_tasks_with_no_topic_returns_nothing(client, monkeypatch):

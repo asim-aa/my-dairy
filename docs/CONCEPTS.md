@@ -353,3 +353,31 @@ flowchart TD
 ```
 
 **What it means.** The app can read status but can't change it. Nothing in the server or the chat marks a task done. That's the next thing to build if you want to change status from the app. Until then, use the console. The rule only filters when status is asked about, so "List my kaams" still returns all 15 tasks.
+
+## 8. Finding tasks by meaning (embeddings)
+
+**What we did.** Added a search by meaning. "Demo" should find "Prepare presentation slides", even though the words don't match. Each task description is turned into a list of numbers (an embedding) and stored in a `task_embeddings` table. A question's subject is compared with those numbers, and the closest tasks are handed to the SQL step as candidates.
+
+**How it works.** There are three steps:
+1. **Topic.** The model pulls the subject out of the question and adds its synonyms, for example "demo presentation". Only that short text is embedded, so filler words like "are there any ... task" don't dilute the search.
+2. **Compare.** `similar_tasks()` in `src/database/embeddings.py` embeds the topic and computes a cosine score against every stored vector. Cosine measures how alike two vectors point: 1 means the same meaning, 0 means unrelated.
+3. **Cutoff.** Only tasks scoring at least 0.45 are kept. For "demo presentation", "Prepare presentation slides" scores about 0.53, and the next task scores about 0.37. A fixed top-3 always sent unrelated tasks; the cutoff sends only real matches. Rule 6 in `sys_prompt.md` tells the SQL step to filter with `WHERE id IN (...)` on those ids, and never match the description with `LIKE`.
+
+```mermaid
+flowchart TD
+    Q["Question: are there any Demo task"] --> T["Topic step: 'demo presentation'"]
+    T --> E["Embed topic (text-embedding-3-small)"]
+    E --> C["Cosine score against each stored task vector"]
+    C --> K{"Score at least 0.45?"}
+    K -->|yes| ID["Candidate ids: 8"]
+    K -->|no| NONE["No candidates"]
+    ID --> SQL["SQL step: WHERE id IN (8)"]
+```
+
+Embeddings are stored as JSON text, so they live in SQLite like everything else. Run `PYTHONPATH=src .venv/bin/python -m database.embeddings` after a database reset to fill in vectors for new tasks. The task vectors are only as current as that last run.
+
+**What it means.**
+- Similarity is a score, not a rule. The 0.45 cutoff was chosen from the scores we saw for this data. A different question or a larger task list may need a different value. Check the scores again before you change it.
+- The topic step is a model call, so it can vary. We set `temperature=0` on the model, which makes the same question give the same answer much more often. It doesn't guarantee an identical answer every time.
+- The embedding model and the stored vectors must match. Changing the model means re-running the backfill for all tasks.
+- Offline tests use a fake 2-number embedding, so they check the logic (saving, ranking, the cutoff) without calling OpenAI. Only the live Demo test checks the real model.

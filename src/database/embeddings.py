@@ -22,18 +22,22 @@ def save_missing():
         )
 
 
-def similar_tasks(topic, limit=3):
-    """The tasks whose descriptions are closest in meaning to the topic, as (id, description) pairs."""
+# A task counts as related only when its similarity is at least this high.
+MIN_SIMILARITY = 0.45
+
+
+def similar_tasks(topic):
+    """The tasks whose descriptions are close in meaning to the topic, most alike first, as (id, description) pairs."""
     if not topic:  # no topic in the question, so there is nothing to compare
         return []
     q = embed(topic)  # the same model that stored the task vectors, so the numbers are comparable
     rows = execute_query(
         "SELECT t.id, t.description, e.vector FROM tasks t JOIN task_embeddings e ON e.task_id = t.id"
     )
-    # Sort by similarity to the topic, most alike first, then keep the top few.
-    ranked = sorted(rows, key=lambda row: cosine(q, json.loads(row[2])), reverse=True)
-    return [(task_id, description) for task_id, description, _ in ranked[:limit]]
-
+    scored = [(cosine(q, json.loads(vector)), task_id, description) for task_id, description, vector in rows]
+    # Keep only the tasks above the cutoff, so unrelated tasks are never sent to the model.
+    related = sorted((s for s in scored if s[0] >= MIN_SIMILARITY), reverse=True)
+    return [(task_id, description) for _, task_id, description in related]
 
 if __name__ == "__main__":
     save_missing()

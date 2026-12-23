@@ -12,7 +12,7 @@ SRC = Path(__file__).resolve().parents[1]
 load_dotenv(SRC / ".env")
 #loading up stuff
 
-llm = ChatOpenAI(model=os.environ["OPENAI_LLM_MODEL"], api_key=os.environ["OPENAI_LLM_API_KEY"])
+llm = ChatOpenAI(model=os.environ["OPENAI_LLM_MODEL"], api_key=os.environ["OPENAI_LLM_API_KEY"], temperature=0)  # same question, same answer
 SCHEMA = (SRC / "database" / "schema.sql").read_text()
 SQL_PROMPT = (SRC / "llm" / "sys_prompt.md").read_text()
 #model setup
@@ -31,8 +31,9 @@ def sql_instructions(similar):
 
 #asks the model for the subject of the question, such as "demo", so the search compares only that word
 TOPIC_INSTRUCTIONS = (
-    "Reply with the one or two words that name the subject of the tasks being asked about, "
-    "such as demo or groceries. Reply with nothing if the question names no subject."
+    "Reply with the word that names the subject of the tasks being asked about, plus its close "
+    "synonyms, separated by spaces, such as 'demo presentation' or 'groceries food'. "
+    "Reply with nothing if the question names no subject."
 )
 
 def topic_of(question):
@@ -51,7 +52,8 @@ ANSWER_INSTRUCTIONS = (
     "Each row is a task: id, description, due_date, created_at, assignee, status. "
     "Start with one short line. Then give one bullet per row: "
     "- description: status, due YYYY-MM-DD or (no due date) when due_date is null. "
-    "If there are no rows, reply exactly: No tasks found."
+    "If Rows is an empty list [], reply exactly: No tasks found. "
+    "If Rows has any task, list those tasks, and never say that no tasks were found."
 )
 
 # sends original question and database rows to AI, and returns a formatted summary
