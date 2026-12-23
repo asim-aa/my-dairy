@@ -23,7 +23,12 @@ def test_save_missing_stores_one_vector_per_task(client, monkeypatch):
 def test_similar_tasks_finds_the_closest_meaning(client, monkeypatch):
     monkeypatch.setattr(embeddings, "embed", fake_embed)
     embeddings.save_missing()
-    assert embeddings.similar_tasks("any Demo task", limit=1)[0][1] == "Prepare presentation slides"
+    assert embeddings.similar_tasks("demo", limit=1)[0][1] == "Prepare presentation slides"
+
+
+def test_similar_tasks_with_no_topic_returns_nothing(client, monkeypatch):
+    monkeypatch.setattr(embeddings, "embed", fake_embed)
+    assert embeddings.similar_tasks("") == []
 
 
 live = pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIVE=1 to call OpenAI")

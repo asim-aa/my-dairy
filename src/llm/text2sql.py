@@ -29,10 +29,21 @@ def sql_instructions(similar):
         task_words=", ".join(ALL_TASK_WORDS), day_facts=day_facts(), similar=listing, schema=SCHEMA
     )
 
+#asks the model for the subject of the question, such as "demo", so the search compares only that word
+TOPIC_INSTRUCTIONS = (
+    "Reply with the one or two words that name the subject of the tasks being asked about, "
+    "such as demo or groceries. Reply with nothing if the question names no subject."
+)
+
+def topic_of(question):
+    return ask(TOPIC_INSTRUCTIONS, question)
+
 #generates query and polishes SQL output before delivering it
 @traceable(name="text_to_sql")
 def text_to_sql(question):
-    sql = ask(sql_instructions(similar_tasks(question)), question)
+    # Two model calls: first the topic (for the search), then the SQL.
+    similar = similar_tasks(topic_of(question))
+    sql = ask(sql_instructions(similar), question)
     return sql.strip("`").removeprefix("sql").strip()
 
 ANSWER_INSTRUCTIONS = (
