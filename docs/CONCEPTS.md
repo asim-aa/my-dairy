@@ -198,7 +198,9 @@ flowchart TD
 
 ### Schema
 
-**What we did.** Wrote the table definition in `src/database/schema.sql`. It has grown over time: the assignee column (`2f914e6`), the status column (`a067282`), and the `task_embeddings` table for search by meaning (section 8).
+**What we did.** Wrote the table definition in `src/database/schema.sql`. It has grown over time: the assignee column (`2f914e6`), the status column (`a067282`), the `tags` column, and the `task_embeddings` table for search by meaning (section 8).
+
+**Richer sample data.** Each sample description now starts with the task name and adds detail, for example "Buy milk from the supermarket for the week". The tags add the words people use to ask about the task, such as "groceries, shopping, food, dairy". Five tasks were added, in areas the RAG questions don't cover. The tags are hand-written labels, so review them if you change the data.
 
 **How it works.**
 
@@ -211,6 +213,7 @@ erDiagram
         TEXT created_at "defaults to today (local date)"
         TEXT assignee "person's name, may be empty"
         TEXT status "open or closed, defaults to open"
+        TEXT tags "comma-separated words people use to ask about the task, may be empty"
     }
     TASK_EMBEDDINGS {
         INTEGER task_id PK "references tasks.id"
@@ -455,6 +458,7 @@ Each fix answers one failure we saw:
 | What failed | Fix |
 |---|---|
 | Embedding the whole question: filler words drowned out "demo". | Embed only the topic the model extracts. |
+| Short task descriptions gave weak vectors ("Buy milk" vs "grocery shopping"). | Richer descriptions and a `tags` column. Tags are embedded with the description. |
 | The single word "demo" scored the presentation task below unrelated tasks. | The topic step also adds synonyms: "demo presentation". |
 | A fixed top 3 always sent unrelated tasks to the SQL step. | Cutoff at 0.45. |
 | The topic sometimes came back without "presentation". | `temperature=0` on the model. |
@@ -478,6 +482,7 @@ The complex tests weren't rerun on this branch before the fixes, so we can't say
 
 - **Similarity is a score, not a rule.** The 0.45 cutoff comes from the scores for this data. A different question or a larger task list may need another value. Check the scores again before you change it.
 - **The topic step is a model call, so it can still vary.** `temperature=0` makes that rarer, not impossible. Live tests are the only check on it.
+- **Names in descriptions.** Descriptions now start with the task name and add words. Tests that check names use `startswith`, so a longer description still counts as its task.
 - **The vectors and the model must match.** Changing the embedding model means running the backfill for every task again.
 - **It costs more than the synonym rule.** Each question makes a topic call and an embedding call on top of the SQL and answer calls. The synonym rule in PR #1 is a fixed rule with no extra calls. It's simpler and more predictable, but it only covers the synonyms someone wrote down.
 - **Not merged.** PR #2 is a draft. It depends on the same rule-6 and SQL-prompt files as PR #1, so the two may conflict if both are merged.

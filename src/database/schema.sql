@@ -4,6 +4,7 @@ CREATE TABLE tasks (
     due_date TEXT,
     created_at TEXT NOT NULL DEFAULT (date('now', 'localtime')),
     assignee TEXT,
+    tags TEXT,
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed'))
 );
 
