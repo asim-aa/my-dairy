@@ -38,7 +38,7 @@ def test_task_text_adds_tags_only_when_there_are_some():
     assert embeddings.task_text("Buy milk", None) == "Buy milk"
 
 
-def test_similar_tasks_returns_scores_in_order_and_applies_the_cutoff(client, monkeypatch):
+def test_similar_tasks_returns_scores_in_order(client, monkeypatch):
     def graded_embed(text):
         """Buy milk matches the topic exactly, Pay rent partly (score 0.6), everything else not at all."""
         if text.startswith("Buy milk") or text == "topic":
@@ -47,8 +47,21 @@ def test_similar_tasks_returns_scores_in_order_and_applies_the_cutoff(client, mo
 
     monkeypatch.setattr(embeddings, "embed", graded_embed)
     embeddings.save_missing()
-    found = embeddings.similar_tasks("topic")
-    assert [(task_id, round(score, 2)) for task_id, _, score in found] == [(1, 1.0), (5, 0.6)]
+    top_two = embeddings.scored_tasks("topic")[:2]
+    assert [(task_id, round(score, 2)) for task_id, _, score in top_two] == [(1, 1.0), (5, 0.6)]
+    # 0.6 clears the floor but is too far below the best score of 1.0, so only Buy milk is related.
+    assert [task_id for task_id, _, _ in embeddings.similar_tasks("topic")] == [1]
+
+
+SCORED = [(1, "a", 0.9), (2, "b", 0.8), (3, "c", 0.5), (4, "d", 0.2)]
+
+
+def test_select_related_applies_the_floor_and_the_margin():
+    ids = lambda tasks: [task_id for task_id, _, _ in tasks]
+    assert ids(embeddings.select_related(SCORED, floor=0.3, margin=1.0)) == [1, 2, 3]  # the floor drops 0.2
+    assert ids(embeddings.select_related(SCORED, floor=0.3, margin=0.15)) == [1, 2]  # the margin drops 0.5
+    assert ids(embeddings.select_related(SCORED, floor=0.85, margin=1.0)) == [1]
+    assert embeddings.select_related([], floor=0.3, margin=0.15) == []
 
 
 def test_similar_tasks_with_no_topic_returns_nothing(client, monkeypatch):

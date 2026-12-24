@@ -28,7 +28,7 @@ flowchart LR
 |---|---|---|
 | Document | One unit of your data that can be retrieved | One task |
 | Embedding | A list of numbers that captures meaning | Stored per task in `task_embeddings` |
-| Retriever | Finds the best documents for a question | `similar_tasks()` with the 0.30 cutoff |
+| Retriever | Finds the best documents for a question | `similar_tasks()`: floor 0.30, within 0.20 of the best score |
 | Augmented prompt | The question plus the retrieved documents | Today: the candidate ids in rule 6 of `sys_prompt.md` |
 | Generator | The model that writes the answer | The answer step in `rows_to_text()` |
 
@@ -40,7 +40,7 @@ Each node is labelled with the plan step that built it.
 flowchart TD
     DOC["Step 1: task_text(description, tags)"] --> EMB[("task_embeddings")]
     Q["Question"] --> TOP["Topic call, then code drops generic words"]
-    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.30"]
+    TOP --> RET["Step 2: similar_tasks returns (id, description, score), floor 0.30, margin 0.20"]
     EMB --> RET
     RET --> DEC{"Any tasks found?"}
     DEC -->|yes| PIN["Step 4: code writes WHERE id IN (...)"]
@@ -120,3 +120,4 @@ Each step is small, testable, and matches the concepts already in `docs/CONCEPTS
 | 4. Pin the SQL to the retrieved ids | `text_to_sql()` | Done |
 | 5. Groundedness check | `unlisted_tasks()` in `src/server/sever.py` | Done, as a warning |
 | 6. Evaluate with the RAG test set | `docs/CONCEPTS.md` section 8, round 6 | Done: 2 of 3 runs passed all 12 live tests |
+| 7. Independent evaluation | `tests/rag_eval_cases.json` and `scripts/rag_eval.py`; results in `docs/CONCEPTS.md` section 8, round 8 | Done: dev and held-out sets, margin rule chosen |

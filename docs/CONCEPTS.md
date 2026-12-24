@@ -397,14 +397,14 @@ Search by meaning doesn't replace the SQL. It only chooses which rows the SQL sh
 Three steps for each question:
 1. **Topic.** `topic_of()` asks the model for the subject and its synonyms. "are there any Demo task" becomes `demo presentation`. Filler words like "are there any" and "task" are gone, so they don't dilute the search.
 2. **Compare.** `similar_tasks()` embeds the topic and computes a cosine score against every stored vector.
-3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.30` are kept. For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Code then writes the SQL itself, `WHERE id IN (...)` on those ids (round 5), so the model can't pick a subset or match descriptions with `LIKE`.
+3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.30`, and within `MARGIN = 0.20` of the best score, are kept (round 8). For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Code then writes the SQL itself, `WHERE id IN (...)` on those ids (round 5), so the model can't pick a subset or match descriptions with `LIKE`.
 
 ```mermaid
 flowchart TD
     Q["Question: are there any Demo task"] --> T["Topic call: 'demo presentation'"]
     T --> E["Embed topic (text-embedding-3-small)"]
     E --> C["Cosine score against each stored task vector"]
-    C --> K{"Score at least 0.30?"}
+    C --> K{"At least 0.30 and within 0.20 of the best?"}
     K -->|yes| ID["Candidate ids: 8"]
     K -->|no| NONE["No candidates"]
     ID --> SQL["Code writes the SQL: WHERE id IN (8)"]
@@ -588,7 +588,7 @@ The options are a model judge over the top 5, a relative cutoff, or a lower abso
 flowchart TD
     DOC["Step 1: task_text(description, tags)"] --> EMB[("task_embeddings")]
     Q["Question"] --> TOP["Topic call, then code drops generic words"]
-    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.30"]
+    TOP --> RET["Step 2: similar_tasks returns (id, description, score), floor 0.30, margin 0.20"]
     EMB --> RET
     RET --> DEC{"Any tasks found?"}
     DEC -->|yes| PIN["Step 4: code writes WHERE id IN (...)"]
@@ -629,4 +629,39 @@ flowchart TD
 | Offline suite | 30 passed, 22 skipped |
 | Live RAG, Demo and chat cases, three runs | 12 of 12 each time |
 | Full live suite, one run | 51 passed, 1 failed: "Show tasks assigned to Ali that are overdue", where the model adds `status = 'open'` on its own (the old intermittent flaw, unrelated to retrieval) |
+
+### Round 8: an evaluation set, and a margin rule
+
+**The issue.** Two weaknesses from the end of round 7:
+1. The tests weren't independent evidence. We had chosen the tags, the data and the cutoff while looking at the same questions.
+2. The cutoff margin was thin, and the "must include" tests ignored extra tasks, so we had never measured how many unrelated tasks the search returned.
+
+**What we did.**
+- **Labelled question set:** `tests/rag_eval_cases.json`. Each case has a question and the tasks it should find. Some cases have no matching task.
+- **Two halves.** "dev" is for choosing settings. "heldout" is for scoring once, and never for choosing. The model wrote the held-out questions and labels from the task descriptions only, so they weren't shaped by our tags or scores. I corrected two labels by reading, before any scoring, and added two no-match questions. The first held-out set was used up when I looked at it, so it became dev, and the model wrote a second, fresh held-out set.
+- **`scripts/rag_eval.py`.** It sweeps the floor and the margin through the same `select_related()` function the app uses, picks settings on dev, and reports precision, recall and F1 on held-out. Each question is tried three times, because the topic wording changes between runs.
+- **`scored_tasks()` and `select_related()`** in `src/database/embeddings.py`. `scored_tasks` returns every task with its score. `select_related` applies the floor and the margin. `similar_tasks` is the two together.
+
+**What we found.**
+
+| Settings | Dev precision / recall / F1 | Held-out precision / recall / F1 |
+|---|---|---|
+| Floor 0.30, no margin (before) | 0.33 / 1.00 / 0.50 | 0.38 / 0.82 / 0.52 |
+| Floor 0.30, margin 0.20 (now) | 0.59 / 0.99 / 0.74 | 0.63 / 0.74 / 0.68 |
+| Floor 0.30, margin 0.15 | 0.64 / 0.96 / 0.77 | 0.70 / 0.61 / 0.66 |
+| Floor 0.34, margin 0.06 (best on dev) | 0.82 / 0.79 / 0.81 | 0.94 / 0.54 / 0.68 |
+
+- **The old setting was too loose.** At floor 0.30 with no margin, about six in ten of the returned tasks were unrelated. "Where can I get groceries?" also returned "Pay electricity bill" and "Water the house plants". The earlier "must include" tests could not see this.
+- **A margin fixes most of that.** Requiring a task to score within 0.20 of the best match lifts held-out precision from 0.38 to 0.63, and held-out recall changes from 0.82 to 0.74.
+- **The dev set can't pin the exact value.** Across the settings that use a margin, dev F1 stays within 0.77 to 0.81 and held-out F1 within 0.66 to 0.71. The choice is a precision-versus-recall preference more than something the data decides.
+
+**What we chose, and why.** Floor 0.30 and margin 0.20. Dev recall is 0.99, which suits a "find my tasks" feature, and it's the smallest change from what we had. The setting was chosen from the dev numbers and the existing tests, not from the held-out score.
+
+**Caveats.**
+- The labels were written by a model, and they're loose in places. For "Which tasks are about paying bills or rent?" the model listed "Renew gym membership". Loose labels lower the measured precision and recall.
+- The held-out set has 18 questions, and each is run 3 times. It's enough to see the large effect of the margin, not enough to tell close settings apart.
+- The held-out set has now been seen. A third, fresh set would be needed for another unbiased check.
+- With margin 0.20, "Review project budget" (score about 0.37) sits just under the line (about 0.38) when "Pay electricity bill" scores 0.58 for financial obligations. The live test for that question passed in four runs, but it's close to the edge.
+
+**Results.** Offline: 31 passed, 22 skipped. Live RAG, Demo and chat cases with margin 0.20: 12 of 12 in each of four runs.
 

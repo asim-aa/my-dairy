@@ -20,6 +20,7 @@ curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"promp
 scripts/db.sh reset      # rebuild database.db from schema.sql + sample-data.sql (deletes current data)
 scripts/db.sh console    # open the SQLite console; end with .quit
 PYTHONPATH=src .venv/bin/python -m database.embeddings   # embed tasks for search (needs OpenAI key; run after reset)
+PYTHONPATH=src .venv/bin/python scripts/rag_eval.py          # measure search quality on the labelled questions (calls OpenAI, takes a few minutes)
 ```
 
 ## Tests
