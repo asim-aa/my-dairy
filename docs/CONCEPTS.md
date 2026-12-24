@@ -539,3 +539,17 @@ The options are a model judge over the top 5, a relative cutoff, or a lower abso
 - **The SQL step sometimes ignores the candidates.** It wrote `SELECT * FROM tasks` instead of `WHERE id IN (...)`. That still returns the expected tasks, but it sends the whole table to the answer step.
 
 **Status.** Not yet clean. The cutoff and checks are in place, and the offline suite passes (17 passed). The live RAG and Demo tests are still flaky. The next fix is in the answer step, because it's the one that drops rows. The model can't guarantee a complete list, so the next option is to have code render the rows directly, not the model.
+
+### Round 4: code renders the answer rows
+
+**The issue.** The answer step sometimes left out rows it had been given. The fix is to let code write the task lines and the model write only the opening line.
+
+**What we did.**
+- `rows_to_text` in `src/llm/text2sql.py` now writes one line per row in code: `- description: status, due date or (no due date)`. The model writes one short opening line from the question, and nothing else. An empty result returns "No tasks found." without a model call.
+- `task_line()` handles the 7-column `SELECT *` (id, description, due_date, created_at, assignee, tags, status). A query with a different number of columns is joined as-is, so complex queries still produce a line.
+- Offline tests in `tests/test_answer.py` check the line format, the no-due-date case, the one-column case, and the empty case.
+- Rule 6 now says to use all of the candidate ids and not pick a subset. This lowered the failures, but didn't remove them.
+
+**What the live runs show.** The answer step is no longer the cause. The remaining failures come from the SQL step: the model sometimes writes `WHERE id IN (8)` for the business-materials question, even when the candidates are 8, 15 and 2. Across repeated runs, the RAG and Demo tests now pass 6 of 6 on some runs and fail one test on others.
+
+**Next option.** Have code write the `WHERE id IN (...)` clause when the candidate list is not empty, instead of asking the model to write it. That makes the subject filter deterministic. The trade-off is that other filters in the same question, such as a status or date filter, would have to be combined in code too.

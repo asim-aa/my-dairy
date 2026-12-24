@@ -47,16 +47,23 @@ def text_to_sql(question):
     sql = ask(sql_instructions(similar), question)
     return sql.strip("`").removeprefix("sql").strip()
 
-ANSWER_INSTRUCTIONS = (
-    "Answer the question using only the given rows. "
-    "Each row is a task: id, description, due_date, created_at, assignee, status. "
-    "Start with one short line. Then give one bullet per row: "
-    "- description: status, due YYYY-MM-DD or (no due date) when due_date is null. "
-    "If Rows is an empty list [], reply exactly: No tasks found. "
-    "If Rows has any task, list those tasks, and never say that no tasks were found."
+INTRO_INSTRUCTIONS = (
+    "Reply with one short line that introduces the answer to the question. "
+    "Do not list tasks and do not answer with any names."
 )
 
-# sends original question and database rows to AI, and returns a formatted summary
+# one bullet per row, written by code so no row can be left out: description: status, due date
+def task_line(row):
+    if len(row) != 7:  # SELECT * gives 7 columns; a query that picks some columns gets them joined as-is
+        return "- " + ", ".join(str(value) for value in row)
+    _id, description, due_date, _created_at, _assignee, _tags, status = row
+    due = f"due {due_date}" if due_date else "(no due date)"
+    return f"- {description}: {status}, {due}"
+
+# the model writes the opening line; code writes the task lines from the rows
 @traceable(name="rows_to_text")
 def rows_to_text(question, rows):
-    return ask(ANSWER_INSTRUCTIONS, f"Question: {question}\nRows: {rows}")
+    if not rows:
+        return "No tasks found."
+    intro = ask(INTRO_INSTRUCTIONS, f"Question: {question}")
+    return intro + "\n" + "\n".join(task_line(row) for row in rows)
