@@ -27,9 +27,9 @@ def save_missing():
         )
 
 
-# A task counts as related when its similarity is at least this high. Chosen by measuring the five RAG
-# questions and the Demo question: every expected task scores above it. Lower it and unrelated tasks get in.
-MIN_SIMILARITY = 0.33
+# A task counts as related when its similarity is at least this high. Chosen by measuring: the lowest score of an
+# expected task was about 0.31, and the nearest unrelated task scored about 0.28. Lower it and unrelated tasks get in.
+MIN_SIMILARITY = 0.30
 
 
 def similar_tasks(topic):

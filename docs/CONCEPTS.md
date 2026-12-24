@@ -397,14 +397,14 @@ Search by meaning doesn't replace the SQL. It only chooses which rows the SQL sh
 Three steps for each question:
 1. **Topic.** `topic_of()` asks the model for the subject and its synonyms. "are there any Demo task" becomes `demo presentation`. Filler words like "are there any" and "task" are gone, so they don't dilute the search.
 2. **Compare.** `similar_tasks()` embeds the topic and computes a cosine score against every stored vector.
-3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.33` are kept. For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Code then writes the SQL itself, `WHERE id IN (...)` on those ids (round 5), so the model can't pick a subset or match descriptions with `LIKE`.
+3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.30` are kept. For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Code then writes the SQL itself, `WHERE id IN (...)` on those ids (round 5), so the model can't pick a subset or match descriptions with `LIKE`.
 
 ```mermaid
 flowchart TD
     Q["Question: are there any Demo task"] --> T["Topic call: 'demo presentation'"]
     T --> E["Embed topic (text-embedding-3-small)"]
     E --> C["Cosine score against each stored task vector"]
-    C --> K{"Score at least 0.33?"}
+    C --> K{"Score at least 0.30?"}
     K -->|yes| ID["Candidate ids: 8"]
     K -->|no| NONE["No candidates"]
     ID --> SQL["Code writes the SQL: WHERE id IN (8)"]
@@ -439,7 +439,7 @@ PYTHONPATH=src .venv/bin/python -m database.embeddings
 
 ```python
 # src/database/embeddings.py
-MIN_SIMILARITY = 0.33
+MIN_SIMILARITY = 0.30
 
 def similar_tasks(topic):
     if not topic:
@@ -460,7 +460,7 @@ Each fix answers one failure we saw:
 | Embedding the whole question: filler words drowned out "demo". | Embed only the topic the model extracts. |
 | Short task descriptions gave weak vectors ("Buy milk" vs "grocery shopping"). | Richer descriptions and a `tags` column. Tags are embedded with the description. |
 | The single word "demo" scored the presentation task below unrelated tasks. | The topic step also adds synonyms: "demo presentation". |
-| A fixed top 3 always sent unrelated tasks to the SQL step. | Cutoff. It started at 0.45 and was lowered to 0.33 after the RAG questions (see round 3). |
+| A fixed top 3 always sent unrelated tasks to the SQL step. | Cutoff. It started at 0.45, was lowered to 0.33 after the RAG questions (round 3), and to 0.30 in round 7. |
 | The topic sometimes came back without "presentation". | `temperature=0` on the model. |
 | The SQL sometimes ignored the candidate ids and used `LIKE '%Demo task%'`. | Rule 6 forbids `LIKE` when candidate ids are given. |
 | The answer sometimes said "No Demo tasks found." and then listed a row. | "No tasks found." applies only when the rows list is empty. |
@@ -480,7 +480,7 @@ The complex tests weren't rerun on this branch before the fixes, so we can't say
 
 ### What it means
 
-- **Similarity is a score, not a rule.** The 0.33 cutoff comes from the scores for these questions and this data. A different question or a larger task list may need another value. Check the scores again before you change it.
+- **Similarity is a score, not a rule.** The 0.30 cutoff comes from the scores for these questions and this data. A different question or a larger task list may need another value. Check the scores again before you change it.
 - **The topic step is a model call, so it can still vary.** `temperature=0` makes that rarer, not impossible. Live tests are the only check on it.
 - **Names in descriptions.** Descriptions now start with the task name and add words. Tests that check names use `startswith`, so a longer description still counts as its task.
 - **The vectors and the model must match.** Changing the embedding model means running the backfill for every task again.
@@ -588,7 +588,7 @@ The options are a model judge over the top 5, a relative cutoff, or a lower abso
 flowchart TD
     DOC["Step 1: task_text(description, tags)"] --> EMB[("task_embeddings")]
     Q["Question"] --> TOP["Topic call, then code drops generic words"]
-    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.33"]
+    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.30"]
     EMB --> RET
     RET --> DEC{"Any tasks found?"}
     DEC -->|yes| PIN["Step 4: code writes WHERE id IN (...)"]
@@ -611,4 +611,22 @@ flowchart TD
 | Run 3 | 12 of 12 |
 
 **What it means.** The one miss is the same borderline case as before. The topic wording changes between runs, and "Send invoice" scores close to the 0.33 cutoff, so it's in the retrieved tasks on some runs and not on others. The fix would be a slightly lower cutoff or a more stable topic. It's not part of these six steps.
+
+### Round 7: cutoff 0.33 → 0.30
+
+**The issue.** "Find tasks related to communicating with customers" failed on some runs, because "Send invoice" fell just under the 0.33 cutoff.
+
+**What we measured.** The topic wording changes between runs. Across six samples, "Send invoice" scored 0.31 to 0.36. The nearest unrelated tasks ("Finish report", "Update website content") scored about 0.27 to 0.28.
+
+**What we did.** Lowered `MIN_SIMILARITY` to 0.30. It sits between the two groups: above the unrelated tasks, and below the lowest "Send invoice" score.
+
+**What it means.** The margin is small on both sides, about 0.01 below the lowest "Send invoice" score and about 0.02 above the highest unrelated score. A different question or a larger task list could need another value, so check the scores before relying on it. A lower cutoff also lets more related extras in, which the "must include" checks allow.
+
+**Results.**
+
+| Check | Result |
+|---|---|
+| Offline suite | 30 passed, 22 skipped |
+| Live RAG, Demo and chat cases, three runs | 12 of 12 each time |
+| Full live suite, one run | 51 passed, 1 failed: "Show tasks assigned to Ali that are overdue", where the model adds `status = 'open'` on its own (the old intermittent flaw, unrelated to retrieval) |
 
