@@ -573,3 +573,42 @@ The options are a model judge over the top 5, a relative cutoff, or a lower abso
 - "Find tasks related to communicating with customers" (RAG test). The topic wording changes between runs, and "Send invoice" scores close to the 0.33 cutoff, so it's in the candidates on some runs and not on others.
 
 **What the warning means.** The check compares full task descriptions, so it catches an answer that names a task that wasn't retrieved. It can't catch an invented task that isn't in the database. Since code writes the task lines, it mostly guards the opening line the model writes.
+
+### Round 6: the RAG plan, step by step
+
+**What we did.** Finished the six steps in `docs/RAG_PLAN.md`. Steps 4 and 5 were done in round 5, so this round added the rest.
+- **Step 1:** `task_text(description, tags)` in `src/database/embeddings.py` builds the text that gets embedded. `save_missing()` uses it.
+- **Step 2:** `similar_tasks()` now returns `(id, description, score)`. `text_to_sql()` logs the ids and scores at info level, so retrieval can be checked apart from the answer.
+- **Step 3:** The context is the rows, rendered in code by `task_line()`. No model receives it, because code writes the SQL and the task lines. We added a test instead of extra code: the rendered answer has one line per row and nothing else.
+- **Step 6:** Ran the five RAG questions, the Demo question and the six chat cases three times.
+
+**Where each step went.**
+
+```mermaid
+flowchart TD
+    DOC["Step 1: task_text(description, tags)"] --> EMB[("task_embeddings")]
+    Q["Question"] --> TOP["Topic call, then code drops generic words"]
+    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.33"]
+    EMB --> RET
+    RET --> DEC{"Any tasks found?"}
+    DEC -->|yes| PIN["Step 4: code writes WHERE id IN (...)"]
+    DEC -->|no| MSQL["Model writes the SQL from rules 1 to 5"]
+    PIN --> DB[("SQLite")]
+    MSQL --> DB
+    DB -->|rows| CTX["Step 3: code renders one line per row (the context)"]
+    CTX --> OUT["Answer: opening line from the model, task lines from code"]
+    CTX --> CHK["Step 5: unlisted_tasks warns if the answer names a task not in the rows"]
+    TESTS["Step 6: five RAG questions + Demo, run three times"] -.-> OUT
+```
+
+**Results.**
+
+| Check | Result |
+|---|---|
+| Offline suite | 30 passed, 22 skipped |
+| Live RAG, Demo and chat cases, run 1 | 12 of 12 |
+| Run 2 | 11 of 12: "communicating with customers" missed "Send invoice" |
+| Run 3 | 12 of 12 |
+
+**What it means.** The one miss is the same borderline case as before. The topic wording changes between runs, and "Send invoice" scores close to the 0.33 cutoff, so it's in the retrieved tasks on some runs and not on others. The fix would be a slightly lower cutoff or a more stable topic. It's not part of these six steps.
+

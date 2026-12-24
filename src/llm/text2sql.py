@@ -1,3 +1,4 @@
+import logging
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -8,6 +9,7 @@ from database.embeddings import similar_tasks
 from services.rules import ALL_TASK_WORDS, NOT_A_SUBJECT, day_facts
 #importing stuff
 
+logger = logging.getLogger("my-dairy")
 SRC = Path(__file__).resolve().parents[1]
 load_dotenv(SRC / ".env")
 #loading up stuff
@@ -46,7 +48,8 @@ def text_to_sql(question):
     # The search finds the subject's tasks. Code writes the id filter, so the model can't pick a subset.
     similar = similar_tasks(topic_of(question))
     if similar:
-        ids = ", ".join(str(task_id) for task_id, _ in similar)
+        logger.info("retrieved (id, score): %s", [(task_id, round(score, 2)) for task_id, _, score in similar])
+        ids = ", ".join(str(task_id) for task_id, _, _ in similar)
         return f"SELECT * FROM tasks WHERE id IN ({ids});"
     # No subject found: the model writes the SQL from the rules.
     sql = ask(sql_instructions(), question)

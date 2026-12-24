@@ -32,26 +32,26 @@ flowchart LR
 | Augmented prompt | The question plus the retrieved documents | Today: the candidate ids in rule 6 of `sys_prompt.md` |
 | Generator | The model that writes the answer | The answer step in `rows_to_text()` |
 
-## 3. Where my-dairy already is
+## 3. Where each step went
 
-Our pipeline already has a retriever. It's just not called RAG in the code yet.
+Each node is labelled with the plan step that built it.
 
 ```mermaid
 flowchart TD
-    Q["Question"] --> TOP["Topic call: 'demo presentation'"]
-    TOP --> RET["Retriever: cosine search over task_embeddings, cutoff 0.33"]
-    RET -->|"candidate ids"| SQL["SQL call: WHERE id IN (...)"]
-    SQL --> DB[("SQLite")]
-    DB -->|"rows"| ANS["Answer step: model writes the opening line, code writes one line per row"]
-    ANS --> OUT["Response"]
+    DOC["Step 1: task_text(description, tags)"] --> EMB[("task_embeddings")]
+    Q["Question"] --> TOP["Topic call, then code drops generic words"]
+    TOP --> RET["Step 2: similar_tasks returns (id, description, score), cutoff 0.33"]
+    EMB --> RET
+    RET --> DEC{"Any tasks found?"}
+    DEC -->|yes| PIN["Step 4: code writes WHERE id IN (...)"]
+    DEC -->|no| MSQL["Model writes the SQL from rules 1 to 5"]
+    PIN --> DB[("SQLite")]
+    MSQL --> DB
+    DB -->|rows| CTX["Step 3: code renders one line per row (the context)"]
+    CTX --> OUT["Answer: opening line from the model, task lines from code"]
+    CTX --> CHK["Step 5: unlisted_tasks warns if the answer names a task not in the rows"]
+    TESTS["Step 6: five RAG questions + Demo, run three times"] -.-> OUT
 ```
-
-**Mapping to RAG:**
-- Retrieve = the embedding search (`similar_tasks`).
-- Augment = the candidate ids go into the SQL prompt.
-- Generate = the SQL step and the answer step.
-
-**What is not RAG yet.** The SQL step decides *which rows to read* from the candidates, and the model only sees the ids and descriptions. It never sees the full task details (tags, due dates) when it decides. The answer step only sees the rows that SQL returned. So if retrieval or SQL misses a task, nothing downstream can recover it.
 
 ## 4. What is missing, and why it matters
 
@@ -112,11 +112,11 @@ Each step is small, testable, and matches the concepts already in `docs/CONCEPTS
 
 ## 8. Status
 
-| Step | Status |
-|---|---|
-| 1. Document text per task | Done in part: description plus tags is built in `save_missing()` |
-| 2. Retriever returns scores | Not done |
-| 3. Build the context in code | Done for the SQL filter: code writes the ids |
-| 4. Pin the SQL to the retrieved ids | Done (`text_to_sql()`) |
-| 5. Groundedness check | Done as a warning (`unlisted_tasks()` in `sever.py`) |
-| 6. Evaluate with the RAG test set | Done once: see `docs/CONCEPTS.md` section 8, round 5 |
+| Step | Where it lives | Status |
+|---|---|---|
+| 1. Document text per task | `task_text()` in `src/database/embeddings.py` | Done |
+| 2. Retriever returns scores | `similar_tasks()` returns `(id, description, score)`; `text_to_sql()` logs them at info level | Done |
+| 3. Build the context in code | `task_line()` and `rows_to_text()` in `src/llm/text2sql.py` | Done. The context is the rendered rows. No model receives it, because code writes the SQL and the task lines. |
+| 4. Pin the SQL to the retrieved ids | `text_to_sql()` | Done |
+| 5. Groundedness check | `unlisted_tasks()` in `src/server/sever.py` | Done, as a warning |
+| 6. Evaluate with the RAG test set | `docs/CONCEPTS.md` section 8, round 6 | Done: 2 of 3 runs passed all 12 live tests |

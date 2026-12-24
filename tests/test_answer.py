@@ -21,7 +21,7 @@ def test_no_rows_gives_no_tasks_found_without_calling_the_model():
 
 def test_subject_found_pins_the_sql_to_the_ids(monkeypatch):
     monkeypatch.setattr(text2sql, "topic_of", lambda question: "demo")
-    monkeypatch.setattr(text2sql, "similar_tasks", lambda topic: [(8, "Prepare presentation slides"), (15, "Draft newsletter content")])
+    monkeypatch.setattr(text2sql, "similar_tasks", lambda topic: [(8, "Prepare presentation slides", 0.5), (15, "Draft newsletter content", 0.4)])
     monkeypatch.setattr(text2sql, "ask", lambda system, user: (_ for _ in ()).throw(AssertionError("model should not be called")))
     assert text2sql.text_to_sql("are there any Demo task") == "SELECT * FROM tasks WHERE id IN (8, 15);"
 
@@ -51,3 +51,16 @@ def test_topic_drops_list_and_filter_words(monkeypatch):
 def test_topic_keeps_the_subject_words(monkeypatch):
     monkeypatch.setattr(text2sql, "ask", lambda system, user: "tasks demo presentation")
     assert text2sql.topic_of("are there any Demo task") == "demo presentation"
+
+
+def test_rows_to_text_has_one_line_per_row_and_nothing_else(monkeypatch):
+    monkeypatch.setattr(text2sql, "ask", lambda system, user: "Here you go.")
+    rows = [
+        (8, "Prepare presentation slides", "2026-12-28", "2026-12-20", "Sara", "presentation", "open"),
+        (15, "Draft newsletter content", None, "2026-12-20", "Maya", None, "closed"),
+    ]
+    assert rows_to_text("demo tasks", rows).split("\n") == [
+        "Here you go.",
+        "- Prepare presentation slides: open, due 2026-12-28",
+        "- Draft newsletter content: closed, (no due date)",
+    ]

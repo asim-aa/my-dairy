@@ -30,7 +30,25 @@ def test_save_missing_stores_one_vector_per_task(client, monkeypatch):
 def test_similar_tasks_keeps_only_the_related_task(client, monkeypatch):
     monkeypatch.setattr(embeddings, "embed", fake_embed)
     embeddings.save_missing()
-    assert [task_id for task_id, _ in embeddings.similar_tasks("demo")] == [8]
+    assert [task_id for task_id, _, _ in embeddings.similar_tasks("demo")] == [8]
+
+
+def test_task_text_adds_tags_only_when_there_are_some():
+    assert embeddings.task_text("Buy milk", "groceries, food") == "Buy milk: groceries, food"
+    assert embeddings.task_text("Buy milk", None) == "Buy milk"
+
+
+def test_similar_tasks_returns_scores_in_order_and_applies_the_cutoff(client, monkeypatch):
+    def graded_embed(text):
+        """Buy milk matches the topic exactly, Pay rent partly (score 0.6), everything else not at all."""
+        if text.startswith("Buy milk") or text == "topic":
+            return [1.0, 0.0]
+        return [0.6, 0.8] if text.startswith("Pay rent") else [0.0, 1.0]
+
+    monkeypatch.setattr(embeddings, "embed", graded_embed)
+    embeddings.save_missing()
+    found = embeddings.similar_tasks("topic")
+    assert [(task_id, round(score, 2)) for task_id, _, score in found] == [(1, 1.0), (5, 0.6)]
 
 
 def test_similar_tasks_with_no_topic_returns_nothing(client, monkeypatch):
