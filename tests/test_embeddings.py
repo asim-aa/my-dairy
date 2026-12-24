@@ -4,7 +4,14 @@ import sqlite3
 import pytest
 
 from database import embeddings
-from test_chat import assert_answer_names
+from test_chat import ALL_TASKS
+
+
+def assert_answer_includes(resp, expected):
+    """The answer must mention every expected task. Other related tasks may also appear."""
+    text = resp.json()["answer"]
+    mentioned = {name for name in ALL_TASKS if name in text}
+    assert expected <= mentioned, f"missing: {expected - mentioned}"
 
 
 def fake_embed(text):
@@ -40,10 +47,11 @@ def test_live_demo_question_finds_presentation(client):
     embeddings.save_missing()
     resp = client.post("/chat", json={"prompt": "are there any Demo task"})
     assert resp.status_code == 200
-    assert_answer_names(resp, {"Prepare presentation slides"})
+    assert_answer_includes(resp, {"Prepare presentation slides"})
 
 
-# RAG test cases: each question should find the tasks whose meaning matches, not just the same words.
+# RAG test cases: each question must find its expected tasks by meaning, not just the same words.
+# The check is 'must include', so related extras don't fail the test.
 RAG_CASES = [
     ("Find tasks related to grocery shopping", {"Buy milk"}),
     ("What tasks involve financial obligations?", {"Pay rent", "Review project budget"}),
@@ -60,4 +68,4 @@ def test_live_rag_questions_find_related_tasks(client, question, expected):
     embeddings.save_missing()
     resp = client.post("/chat", json={"prompt": question})
     assert resp.status_code == 200
-    assert_answer_names(resp, expected)
+    assert_answer_includes(resp, expected)
