@@ -109,7 +109,7 @@ The rules in the file, in order:
 3. `due_date` is the deadline. `created_at` is not a deadline.
 4. Filter by `assignee` only when the question names a person.
 5. Filter by `status` only when the question asks about done or not done.
-6. When the question names a subject, filter by the ids of the tasks that are close in meaning (section 8). Never match descriptions with `LIKE` in that case.
+6. (Removed.) A subject in the question is now handled in code, not by the model: code writes the `WHERE id IN (...)` filter from the search results (section 8, round 5).
 
 ```mermaid
 flowchart LR
@@ -397,7 +397,7 @@ Search by meaning doesn't replace the SQL. It only chooses which rows the SQL sh
 Three steps for each question:
 1. **Topic.** `topic_of()` asks the model for the subject and its synonyms. "are there any Demo task" becomes `demo presentation`. Filler words like "are there any" and "task" are gone, so they don't dilute the search.
 2. **Compare.** `similar_tasks()` embeds the topic and computes a cosine score against every stored vector.
-3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.33` are kept. For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Rule 6 in `sys_prompt.md` tells the SQL step to filter with `WHERE id IN (...)` on those ids, and never match descriptions with `LIKE`.
+3. **Cutoff.** Only tasks scoring at least `MIN_SIMILARITY = 0.33` are kept. For the Demo question, "Prepare presentation slides" scores about 0.53 and the next task about 0.37. For the RAG questions, the expected tasks score about 0.35 to 0.57. Code then writes the SQL itself, `WHERE id IN (...)` on those ids (round 5), so the model can't pick a subset or match descriptions with `LIKE`.
 
 ```mermaid
 flowchart TD
@@ -407,7 +407,7 @@ flowchart TD
     C --> K{"Score at least 0.33?"}
     K -->|yes| ID["Candidate ids: 8"]
     K -->|no| NONE["No candidates"]
-    ID --> SQL["SQL call: WHERE id IN (8)"]
+    ID --> SQL["Code writes the SQL: WHERE id IN (8)"]
     SQL --> ANS["Answer call: list the rows"]
 ```
 
@@ -421,7 +421,7 @@ Vectors are stored as JSON text, because SQLite has no vector type. `json.loads`
 | [src/database/embeddings.py](src/database/embeddings.py) | `cosine()`, `save_missing()` (backfill), `similar_tasks()` (search with cutoff). |
 | [src/database/schema.sql](src/database/schema.sql) | Adds the `task_embeddings(task_id, vector)` table. |
 | [src/llm/text2sql.py](src/llm/text2sql.py) | `topic_of()`, the topic step in `text_to_sql()`, the candidate list in `sql_instructions()`, and `temperature=0`. |
-| [src/llm/sys_prompt.md](src/llm/sys_prompt.md) | Rule 6: use the candidate ids for a named subject. |
+| [src/llm/sys_prompt.md](src/llm/sys_prompt.md) | The SQL rules for questions with no subject. Rule 6 was removed in round 5. |
 | [tests/test_embeddings.py](tests/test_embeddings.py) | Offline tests with a fake 2-number embedding, plus the live Demo test. |
 | [README.md](README.md) | The backfill command. |
 
@@ -553,3 +553,23 @@ The options are a model judge over the top 5, a relative cutoff, or a lower abso
 **What the live runs show.** The answer step is no longer the cause. The remaining failures come from the SQL step: the model sometimes writes `WHERE id IN (8)` for the business-materials question, even when the candidates are 8, 15 and 2. Across repeated runs, the RAG and Demo tests now pass 6 of 6 on some runs and fail one test on others.
 
 **Next option.** Have code write the `WHERE id IN (...)` clause when the candidate list is not empty, instead of asking the model to write it. That makes the subject filter deterministic. The trade-off is that other filters in the same question, such as a status or date filter, would have to be combined in code too.
+
+### Round 5: code pins the subject filter, and the answer is checked
+
+**The issue.** With the model writing `WHERE id IN (...)`, it sometimes chose a subset of the retrieved tasks, and the RAG and Demo tests failed on some runs. See round 4. This is the grounding problem from `docs/RAG_PLAN.md`: the model wasn't required to use all of the retrieved context.
+
+**What we did.**
+- **Code writes the SQL when there is a subject.** `text_to_sql()` in `src/llm/text2sql.py` asks the topic step for the subject, runs the search, and if any tasks come back, returns `SELECT * FROM tasks WHERE id IN (...)` itself, with no model call. If there is no subject, the model writes the SQL from rules 1 to 5 as before. Rule 6 and the `{similar}` placeholder were removed from `sys_prompt.md`.
+- **Generic words are dropped from the topic in code.** `topic_of()` removes the words in `NOT_A_SUBJECT` (`src/services/rules.py`), such as tasks, assignments, deadlines, done and overdue. If nothing is left, there is no search.
+- **A warning, not a block.** After the answer is built, `unlisted_tasks()` in `src/server/sever.py` checks whether the answer names a task description that wasn't in the rows. If it does, the server logs a warning. The response doesn't change.
+- **Tests.** Offline tests in `tests/test_answer.py` check that a subject pins the SQL and the model isn't called, that no subject goes to the model, that generic words are dropped from the topic, and the unlisted-task check.
+
+**Why a bug showed up along the way.** Our first version pinned the SQL whenever the search returned anything. The topic step often returned generic words ("tasks assignments jobs duties") for questions like "Which tasks are done?", so those questions were pinned to unrelated tasks and lost their status or date filter. The prompt alone couldn't stop that: the model returned generic words about half the time even after we listed them as not a subject. Filtering the topic in code fixed it.
+
+**Trade-off.** When a question has a subject and a date or status filter, such as "demo tasks due this week", the subject wins and the other filter is dropped. The plan is to combine them later, only if needed.
+
+**Results.** Offline: 27 passed, 22 skipped. Full live run: 47 passed, 2 failed.
+- "Show tasks assigned to Ali that are overdue" (complex test). The model adds `status = 'open'` on its own, so closed overdue tasks are left out. This is the old intermittent SQL failure and isn't caused by this change.
+- "Find tasks related to communicating with customers" (RAG test). The topic wording changes between runs, and "Send invoice" scores close to the 0.33 cutoff, so it's in the candidates on some runs and not on others.
+
+**What the warning means.** The check compares full task descriptions, so it catches an answer that names a task that wasn't retrieved. It can't catch an invented task that isn't in the database. Since code writes the task lines, it mostly guards the opening line the model writes.
