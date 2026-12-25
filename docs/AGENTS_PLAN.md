@@ -1,6 +1,6 @@
 # AI agents in my-dairy: concept, then implementation plan
 
-Design note for the agent layer, built on branch `feature/agents`. The status table at the end tracks each step. The RAG work this builds on is in `docs/RAG_PLAN.md` and `docs/CONCEPTS.md` section 8.
+Design note for the agent layer, built on branch `feature/agents`. Sections 1 to 8 are the concept and the plan. **Section 9 shows what was built and where each part runs**, section 10 has the measured results, and section 11 is the status table. The RAG work this builds on is in `docs/RAG_PLAN.md` and `docs/CONCEPTS.md` section 8.
 
 ## 1. What an agent is
 
@@ -88,7 +88,7 @@ The existing functions become tools. Most of the work is wrapping what exists.
 | `run_select(sql)` | Optional fallback for questions the typed filters do not cover | `execute_query()`, restricted to `SELECT` |
 | `complete_task(id)` | Sets status to closed | New, a parameterized `UPDATE` |
 | `reschedule_task(id, due_date)` | Changes the deadline | New |
-| `add_task(description, due_date, assignee, tags)` | Creates a task and its embedding | New, plus `save_missing()` |
+| `add_task(description, due_date, assignee, tags)` | Creates a task and its embedding | **Not built.** Left out to keep the first version small. |
 | `ask_user(question)` | Stops the loop and returns a question to the user | New |
 
 ```mermaid
@@ -187,14 +187,160 @@ Each step is small and testable, and each stops at a point where the app still w
 - **Human in the loop:** a person approves an action before it runs. Our write confirmation is this.
 - **Trace:** the record of every model call and tool call in a run. LangSmith already shows this for `/chat`.
 
-## 9. Status
+## 9. What was built, and where each part runs
 
-| Step | Where it would live | Status |
+### 9.1 Files
+
+| File | Job |
+|---|---|
+| `src/llm/tools.py` | The tools: `search_tasks`, `query_tasks`, `run_select`, `get_task`, `complete_task`, `reschedule_task`. Plain functions, testable with no model. |
+| `src/llm/agent.py` | The loop (`run_agent`), the prompt, the tool dispatcher (`run_tool`), confirmation, memory, and the groundedness check. |
+| `src/server/sever.py` | `POST /agent`. `POST /chat` is unchanged. |
+| `tests/test_tools.py`, `tests/test_agent.py` | Offline tests. The agent tests use a scripted fake model, so they cost nothing. |
+| `scripts/agent_eval.py` | Live comparison of the workflow and the agent. |
+
+### 9.2 One question, start to finish (steps 2 and 6)
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant E as POST /agent (sever.py)
+    participant L as run_agent loop (agent.py)
+    participant M as Model with tools bound
+    participant T as Tools (tools.py)
+    participant D as SQLite
+    U->>E: prompt, optional conversation_id
+    E->>L: run_agent(prompt, conversation_id)
+    loop at most MAX_STEPS = 6
+        L->>M: all messages so far
+        M-->>L: a tool call, or a final answer
+        alt tool call
+            L->>T: run_tool checks the name and arguments
+            T->>D: parameterized SELECT
+            D-->>T: rows
+            T-->>L: result as text (or "Error: ...")
+            Note over L: result is added to the messages and logged
+        else final answer
+            L-->>E: answer, tools used, model_calls
+        end
+    end
+    E-->>U: answer, tools, model_calls, conversation_id
+```
+
+What the model decides: which tool, and with which arguments, each turn. What code decides: whether the tool exists, whether the arguments are valid, when the loop stops, and everything that touches the database.
+
+### 9.3 Writes need a yes, and the model cannot give it (step 4)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Waiting: model asks for complete_task or reschedule_task. preview() checks the id and date, nothing is changed
+    Waiting --> Idle: next message is yes. Code runs the write, the model is not called
+    Waiting --> Idle: any other message. The change is dropped, then the message is handled as a new question
+    Idle --> Idle: read tools and ask_user
+```
+
+The model-facing functions `complete_task` and `reschedule_task` are real, but `run_tool` never calls them when the model asks. It only stores `(name, arguments)` in `state["pending"]` and shows a preview. The next message is checked **in code** against a list of yes words (`YES` in `agent.py`). This is why the model cannot confirm its own change.
+
+### 9.4 Memory and clarifying questions (step 5)
+
+```mermaid
+flowchart LR
+    R1["Message 1: pay the bill"] --> S[("CONVERSATIONS[id]: messages + pending")]
+    S --> A1["ask_user: Which one: rent, electricity or invoice?"]
+    R2["Message 2: the electricity one"] --> S
+    S --> A2["Model sees both messages, asks for complete_task"]
+    A2 --> P["Preview, waits for yes"]
+```
+
+`CONVERSATIONS` is a dict in the server process: one entry per `conversation_id`, holding the message list and any pending change. It is **lost on restart** and never trimmed, so a long conversation gets slower and more expensive. A request with no `conversation_id` starts a new one and the answer returns its id.
+
+### 9.5 Errors go back to the model (step 6)
+
+```mermaid
+flowchart LR
+    C["Model: query_tasks(status='done')"] --> R["run_tool"]
+    R -->|"ValueError: status must be open or closed"| X["Tool message: Error: status must be..."]
+    X --> M["Model reads the error"]
+    M --> C2["Model: query_tasks(status='closed')"]
+    C2 --> OK["rows"]
+```
+
+`run_tool` catches every exception from a tool and returns it as text. The step limit still applies, so a model that keeps failing ends with "I could not finish this request." and not a loop.
+
+### 9.6 Guardrails and logging (step 7)
+
+| Guardrail | Where | Checked by |
 |---|---|---|
-| 1. Read-only tools | `search_tasks()` and `query_tasks()` in `src/llm/tools.py`; tests in `tests/test_tools.py` | Done |
-| 2. The loop, behind its own endpoint | `src/llm/agent.py` (new), `src/server/sever.py` | Not started |
-| 3. Evaluate against the workflow | `scripts/` and `tests/` | Not started |
-| 4. Write tools with confirmation | `src/llm/tools.py` | Not started |
-| 5. Clarification and memory | `src/llm/agent.py` | Not started |
-| 6. Error recovery | `src/llm/agent.py` | Not started |
-| 7. Guardrails and logging | `src/llm/agent.py` | Not started |
+| The model can only ask for six named tools | `MODEL = llm.bind_tools([...])` | `test_the_model_can_ask_for_exactly_these_tools` |
+| Tool SQL is fixed, values are parameters | `query_tasks`, the write tools | `test_query_tasks_treats_values_as_data_not_sql` |
+| `run_select` runs only a statement starting with `SELECT` (SQLite also refuses two statements at once) | `tools.run_select` | `test_run_select_refuses_anything_but_select` |
+| Writes need a yes typed by the user | `state["pending"]` in `run_agent` | `test_anything_but_yes_cancels_the_change` and the write tests |
+| At most 6 model calls per message | `MAX_STEPS` | `test_step_limit_stops_a_model_that_never_stops` |
+| Every tool call and confirmation is logged at info level (`tool call: query_tasks {...}`); tool errors at warning level | `run_agent`, `run_tool` | `test_every_tool_call_is_logged` |
+| A warning if the answer names a task no tool returned | `ungrounded()` | `test_ungrounded_finds_a_task_no_tool_returned` |
+
+### 9.7 How to run
+
+```bash
+PYTHONPATH=src .venv/bin/uvicorn server.sever:app
+curl -X POST localhost:8000/agent -H 'content-type: application/json' -d '{"prompt":"Show finance tasks assigned to Ali"}'
+# continue the same conversation with the conversation_id from the answer; "yes" confirms a pending change
+curl -X POST localhost:8000/agent -H 'content-type: application/json' -d '{"prompt":"mark Pay rent done"}'
+PYTHONPATH=src .venv/bin/python scripts/agent_eval.py    # live comparison, calls OpenAI
+```
+
+**Writes change the real database.** Reset it with `scripts/db.sh` if you test them.
+
+## 10. Results: workflow against agent (step 3)
+
+`scripts/agent_eval.py`: 19 dev questions from `tests/rag_eval_cases.json` plus 4 mixed questions (a subject plus another filter), one run per question. Recall is the share of expected tasks named in the answer. Precision is the share of named tasks that were expected.
+
+| Run | Path | Mean recall | Mean precision | Mean model calls | Mean seconds |
+|---|---|---|---|---|---|
+| 1, first prompt | Workflow | 1.00 | 0.65 | 2.0 | 2.2 |
+| 1, first prompt | Agent | 0.67 | 0.87 | 2.3 | 2.8 |
+| 2, after the prompt fix | Workflow | 0.98 | 0.72 | 2.0 | 22.0 (one slow call) |
+| 2, after the prompt fix | Agent | 0.85 | 0.88 | 2.6 | 2.9 |
+
+The workflow numbers differ between runs even though nothing in it changed (the topic wording varies), so one run per question is a rough guide only.
+
+**What we learned**
+
+- **The agent wins on mixed filters.** On the four questions that combine a subject with another filter, the agent got precision 1.00 on all four (in run 2) and the workflow 0.20 to 0.80, because the workflow's subject overrides the filter. This is the limit from section 3 that the agent fixes.
+- **The agent loses on paraphrased questions.** In run 1 it treated "Where can I get groceries?" as a general question and answered without calling any tool (1 model call, recall 0). Telling it in the prompt that every question is about the task list, and to always call a tool first, raised recall from 0.67 to 0.85. It still misses some, such as "preparing business materials" and "vacation to a tropical island". The workflow's topic step plus embeddings is more reliable at turning vague wording into a search.
+- **The agent costs a little more.** About 2.6 model calls against 2.0, and about 3 seconds against 2.
+- **The prompt was changed after seeing the dev results**, so run 2 is not an independent test. The 4 mixed questions were written before run 1 and were not tuned.
+- **Not done:** the plan said three runs per question. This was one run, to keep the cost low. The 10 complex questions were not run through the agent.
+
+**Live check of writes and memory** (one conversation, on a copy of the database, not the real one):
+
+| Message | Tools called | Result |
+|---|---|---|
+| Mark the Buy milk task as done | `search_tasks`, `complete_task` | Preview: "Mark 'Buy milk...' as done? Reply yes to confirm." |
+| yes | none (code ran it) | "Marked 'Buy milk...' as done" |
+| pay the bill | `search_tasks`, `ask_user` | Asked which of three tasks |
+| the electricity one | `complete_task` | Preview for "Pay electricity bill" |
+| yes | none | "Marked 'Pay electricity bill' as done" |
+| And which of my tasks are closed? | `query_tasks` | **"No tasks found."** This is wrong: closed tasks exist. Not diagnosed yet. A likely cause is the model passing an assignee for "my", which rule 4 forbids. |
+
+## 11. Status
+
+| Step | Where it lives | Status |
+|---|---|---|
+| 1. Read-only tools | `search_tasks()`, `query_tasks()` in `src/llm/tools.py` | Done |
+| 2. The loop, behind its own endpoint | `run_agent()` in `src/llm/agent.py`, `POST /agent` | Done. Offline tests with a scripted model. |
+| 3. Evaluate against the workflow | `scripts/agent_eval.py`, section 10 | Done, with limits: one run per question, prompt tuned on the dev questions |
+| 4. Write tools with confirmation | `complete_task`, `reschedule_task`, `state["pending"]` | Done. Live check passed on a database copy. |
+| 5. Clarification and memory | `ask_user`, `CONVERSATIONS` | Done. In memory only. |
+| 6. Error recovery | `run_tool` | Done |
+| 7. Guardrails and logging | `run_select`, `MAX_STEPS`, `ungrounded()`, info logs | Done. `ungrounded` only warns. |
+
+## 12. Open issues and limits
+
+- "Which of my tasks are closed?" returned no tasks in the live check (section 10).
+- Recall on paraphrased questions is lower than the workflow's (0.85 against 0.98).
+- Memory is in the server process only, grows without a limit, and `YES` is a short fixed list of words.
+- `add_task` and deleting tasks are not built.
+- The agent's answers are written by the model, not rendered by code as `/chat` does, so the format can vary. The rules ask for exact descriptions, and `ungrounded()` only logs when it is wrong.
+- Both endpoints run the same real database. Nothing stops `/agent` writes in a shared setting: there is no login.

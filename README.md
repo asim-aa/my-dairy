@@ -12,6 +12,7 @@ cp src/.env.example src/.env      # then put your own OpenAI API key in src/.env
 ## Run (from the project root)
 ```
 PYTHONPATH=src .venv/bin/uvicorn server.sever:app
+curl -X POST localhost:8000/agent -H 'content-type: application/json' -d '{"prompt":"Show finance tasks assigned to Ali"}'   # the agent (see docs/AGENTS_PLAN.md); it can change tasks after you say yes
 curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"prompt":"how many tasks do I have?"}'
 ```
 
