@@ -7,6 +7,9 @@ from database.embeddings import scored_tasks, select_related
 # arguments and runs it. The model never writes SQL here: the SQL is fixed, and values go in as parameters.
 
 
+PRONOUNS = {"my", "me", "mine", "myself", "i", "mere", "mera"}  # words that stand for the user, not a name in the data
+
+
 def search_tasks(topic: str):
     """Find tasks about a subject, such as 'demo'. Returns the related tasks with their similarity score."""
     related = select_related(scored_tasks(topic))
@@ -18,6 +21,12 @@ def query_tasks(ids: list[int] | None = None, status: str | None = None, assigne
     """List tasks. Every argument is optional and narrows the result. Dates are YYYY-MM-DD, both ends included."""
     if status not in (None, "open", "closed"):
         raise ValueError("status must be 'open' or 'closed'")
+    if assignee and assignee.lower() in PRONOUNS:  # "my tasks" names nobody, so it is no filter
+        assignee = None
+    if assignee:
+        known = [name for (name,) in execute_query("SELECT DISTINCT assignee FROM tasks WHERE assignee IS NOT NULL")]
+        if assignee.lower() not in [name.lower() for name in known]:  # the error goes back to the model, which can try again
+            raise ValueError(f"No assignee named '{assignee}'. Assignees are: {', '.join(known)}")
     where, params = [], []
     if ids:
         where.append(f"id IN ({', '.join('?' * len(ids))})")

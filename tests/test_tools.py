@@ -35,7 +35,9 @@ def test_query_tasks_rejects_a_bad_status(client):
 
 
 def test_query_tasks_treats_values_as_data_not_sql(client):
-    assert tools.query_tasks(assignee="x' OR '1'='1") == []
+    with pytest.raises(ValueError):  # the text is only compared with names, never run as SQL
+        tools.query_tasks(assignee="x' OR '1'='1")
+    assert len(tools.query_tasks()) == 20
 
 
 def test_search_tasks_returns_ids_and_scores(client, monkeypatch):
@@ -43,3 +45,13 @@ def test_search_tasks_returns_ids_and_scores(client, monkeypatch):
     embeddings.save_missing()
     found = tools.search_tasks("demo")
     assert ids(found) == [8] and found[0]["score"] == 1.0
+
+
+def test_query_tasks_ignores_words_like_my_and_me(client):
+    assert tools.query_tasks(assignee="my", status="closed") == tools.query_tasks(status="closed")
+    assert tools.query_tasks(assignee="Me") == tools.query_tasks()
+
+
+def test_query_tasks_names_the_real_assignees_when_the_name_is_unknown(client):
+    with pytest.raises(ValueError, match="Assignees are: .*Ali"):
+        tools.query_tasks(assignee="Zed")

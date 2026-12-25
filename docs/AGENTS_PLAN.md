@@ -322,7 +322,23 @@ The workflow numbers differ between runs even though nothing in it changed (the 
 | pay the bill | `search_tasks`, `ask_user` | Asked which of three tasks |
 | the electricity one | `complete_task` | Preview for "Pay electricity bill" |
 | yes | none | "Marked 'Pay electricity bill' as done" |
-| And which of my tasks are closed? | `query_tasks` | **"No tasks found."** This is wrong: closed tasks exist. Not diagnosed yet. A likely cause is the model passing an assignee for "my", which rule 4 forbids. |
+| And which of my tasks are closed? | `query_tasks` | **"No tasks found."** Wrong: closed tasks exist. Fixed afterwards, see 10.1. |
+
+### 10.1 Bug found in the live check: "my tasks" returned nothing
+
+**Cause (two parts).** The model called `query_tasks(assignee='my')` or `'me'`, although rule 4 said those words are not names. No assignee is called "my", so the filter matched no rows. Even after code ignored that value, the model read "my tasks" as "assigned to me", saw other people's names in the result, and answered "No tasks found."
+
+**Fix.**
+
+| Part | Fix | Where |
+|---|---|---|
+| A pronoun passed as a name | Code drops `my`, `me`, `mine` and similar (`PRONOUNS`), so it is no filter | `query_tasks` in `tools.py` |
+| A name that matches nobody (a typo, "someone") | The tool raises an error that lists the real assignees. The error goes back to the model (9.5), which tries again | `query_tasks` |
+| The model dropping rows because of their assignee | Rule 4 now says the whole list belongs to the user, so "my tasks" means all tasks | `AGENT_PROMPT` in `agent.py` |
+
+Parts 1 and 2 are enforced in code and tested offline. Part 3 is a prompt rule, so it is only checked by live runs. After the fix the four test questions ("my tasks closed", "my open tasks" and two others) answered correctly. The full comparison in section 10 was **not rerun** after this prompt change.
+
+This repeats the lesson from the RAG work: a rule in the prompt is a request, a check in code is a guarantee.
 
 ## 11. Status
 
@@ -338,7 +354,6 @@ The workflow numbers differ between runs even though nothing in it changed (the 
 
 ## 12. Open issues and limits
 
-- "Which of my tasks are closed?" returned no tasks in the live check (section 10).
 - Recall on paraphrased questions is lower than the workflow's (0.85 against 0.98).
 - Memory is in the server process only, grows without a limit, and `YES` is a short fixed list of words.
 - `add_task` and deleting tasks are not built.
