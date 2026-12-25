@@ -665,3 +665,61 @@ flowchart TD
 
 **Results.** Offline: 31 passed, 22 skipped. Live RAG, Demo and chat cases with margin 0.20: 12 of 12 in each of four runs.
 
+
+## 9. Agents (`POST /agent`)
+
+Branch `feature/agents`, PR #5. The full design, diagrams and guardrail table are in `docs/AGENTS_PLAN.md`.
+
+### What we did
+Added a second way to answer a question, beside `/chat`. `/chat` is a **workflow**: code fixes the steps (topic, search, SQL, answer) and the model fills in small pieces. `/agent` is an **agent**: the model runs in a loop, picks a tool each turn, sees the result, and stops when it can answer.
+
+Why: the workflow can't do some things. A subject overrides every other filter ("finance tasks assigned to Ali" returns all finance tasks). It can't change tasks, ask which of two tasks you mean, or remember the last message. An agent can.
+
+### How it works
+
+```mermaid
+flowchart TD
+    Q["Question (and conversation_id)"] --> M["Model: pick a tool, or answer"]
+    M -->|"tool call"| V["Code checks the tool name and arguments, runs it"]
+    V --> DB[("SQLite")]
+    V -->|"result, or Error: ..."| M
+    M -->|"final answer"| A["Answer"]
+    V -->|"write tool"| W["Preview, wait for the user's yes"]
+```
+
+| Piece | What it is | Where |
+|---|---|---|
+| Tools | Plain functions: `search_tasks`, `query_tasks`, `run_select`, `complete_task`, `reschedule_task`, `ask_user` | `src/llm/tools.py`, `ask_user` in `agent.py` |
+| Loop | Calls the model, runs the tool it asks for, feeds the result back, stops at a final answer or after 6 calls | `run_agent()` in `src/llm/agent.py` |
+| Memory | The message list per `conversation_id`, in the server process | `CONVERSATIONS` |
+| Confirmation | A write is stored and previewed. Code checks the next message for "yes". The model is not asked | `state["pending"]` |
+| Error recovery | A tool error goes back to the model as text, so it can retry | `run_tool()` |
+| Check | A warning if the answer names a task no tool returned | `ungrounded()` |
+
+Four ideas to keep:
+- **Tools are the safety boundary.** The model only asks; code validates and runs. `query_tasks` takes typed filters and builds fixed SQL, so the model never writes SQL there.
+- **The model can't confirm its own change.** Confirmation is a check in code on the user's next message.
+- **A step limit is required.** Without it a confused model could loop forever.
+- **Rules in the prompt are requests; checks in code are guarantees.** The same lesson as the RAG work, seen again below.
+
+### What it means
+
+Measured on 23 questions, one run each (`scripts/agent_eval.py`):
+
+| | Recall | Precision | Model calls |
+|---|---|---|---|
+| Workflow (`/chat`) | 0.98 | 0.72 | 2.0 |
+| Agent (`/agent`) | 0.85 | 0.88 | 2.6 |
+
+- **The agent wins on a subject plus another filter.** Precision 1.00 on all four mixed questions, against 0.20 to 0.80 for the workflow.
+- **The agent loses on vague wording.** Asked "Where can I get groceries?", the first prompt made it answer as a general question without calling a tool. Saying "every question is about the task list, always call a tool first" raised recall from 0.67 to 0.85. The workflow's topic step plus embeddings is still better at turning vague wording into a search.
+- **It costs a little more:** about 2.6 model calls against 2.0.
+- **The numbers are rough.** One run per question, the prompt was tuned after seeing the dev results, and the workflow's own numbers moved between runs.
+
+**A bug the live check found.** "Which of my tasks are closed?" returned "No tasks found." Two causes. The model passed `assignee='my'`, although the prompt said not to, so code now ignores `my`, `me` and similar words, and an unknown name returns an error listing the real names. Then the model read "my tasks" as "assigned to me" and dropped everyone else's rows, so the prompt now says the whole list belongs to the user. The first two fixes are code and tested offline. The third is a prompt rule and is only checked by live runs.
+
+**When to use which.** Use the workflow for single read-only questions: it is faster, cheaper and predictable. Use the agent for writes, mixed filters, follow-ups and clarifying questions.
+
+**Limits.** Memory is lost on restart and never trimmed. Writes change the real database and there is no login. `add_task` is not built. The agent's answer text is written by the model, not rendered by code as in `/chat`.
+
+**Results.** Offline: 52 passed, 22 skipped. Live writes and memory were checked on a copy of the database: preview, yes, a clarifying question, a second confirmed change.
