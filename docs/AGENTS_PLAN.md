@@ -1,0 +1,200 @@
+# AI agents in my-dairy: concept, then implementation plan
+
+Design note for the agent layer, built on branch `feature/agents`. The status table at the end tracks each step. The RAG work this builds on is in `docs/RAG_PLAN.md` and `docs/CONCEPTS.md` section 8.
+
+## 1. What an agent is
+
+An **agent** is a model running in a loop. On each turn it chooses what to do next from a list of **tools**, sees the tool's result, and chooses again, until it decides it is done.
+
+1. **Think:** the model reads the question and everything that has happened so far.
+2. **Act:** it asks for one tool call, such as `search_tasks("demo")`.
+3. **Observe:** code runs the tool and gives the result back to the model.
+4. **Repeat or stop:** the model either calls another tool or writes the final answer.
+
+```mermaid
+flowchart TD
+    Q["User question"] --> M["Model: decide the next step"]
+    M -->|"calls a tool"| T["Code runs the tool"]
+    T -->|"result goes back"| M
+    M -->|"has enough information"| A["Final answer"]
+```
+
+The key difference is **who decides the path**. In a fixed pipeline, the programmer decides the steps and the model fills in one piece. In an agent, the model decides the steps at run time.
+
+| | Workflow (our app today) | Agent |
+|---|---|---|
+| Who picks the next step | Code, written in advance | The model, each turn |
+| Number of model calls | Fixed (topic, optionally SQL, intro) | Varies with the question |
+| Predictable | Yes, same path every time | Less so, the path can differ between runs |
+| Good for | Questions with one known shape | Questions that need several steps, or a step that depends on the last result |
+
+## 2. Where my-dairy is today
+
+Our chat is a **workflow**, not an agent. Every question takes the same path. The model is only asked for one small thing at each stage.
+
+```mermaid
+flowchart TD
+    Q["Question"] --> TOP["Model: name the subject"]
+    TOP --> RET["Code: similar_tasks, floor 0.30, margin 0.20"]
+    RET --> DEC{"Tasks found?"}
+    DEC -->|yes| PIN["Code writes WHERE id IN (...)"]
+    DEC -->|no| MSQL["Model writes the SQL from rules 1 to 5"]
+    PIN --> DB[("SQLite")]
+    MSQL --> DB
+    DB --> OUT["Code renders the task lines, model writes one opening line"]
+    OUT --> CHK["Code: unlisted_tasks warns"]
+```
+
+What the model decides today: the subject word, the SQL when there is no subject, and the opening line. Everything else is code. That is deliberate: the RAG work moved decisions out of the model because the model kept making them badly (dropping rows, picking subsets).
+
+## 3. Why we would need agents
+
+Our known limits are all things a fixed path cannot do. Each one maps to an agent ability.
+
+| Limit today | Example question | Why a fixed path fails | What an agent does |
+|---|---|---|---|
+| A subject overrides other filters | "demo tasks due this week" | One path: either the subject or the SQL filters, not both | Calls `search_tasks("demo")`, then `query_tasks(ids=[...], due="this week")` |
+| Read-only | "Mark the invoice task done" | No step exists that changes data | Searches, confirms the right task, calls `complete_task(id)` |
+| One query per question | "Move all of Ali's overdue tasks to Friday" | Needs a read, then several writes that depend on the read | Reads the list, then calls `reschedule_task` for each |
+| A SQL error is a dead end | Model writes a bad column name, HTTP 400 | Nothing reads the error and retries | Sees the error text and fixes the query |
+| No clarifying questions | "Finish the report" when two tasks match | The pipeline must answer or return nothing | Asks "Which one: Finish report or Finish quarterly report?" |
+| No memory between messages | "And the ones due tomorrow?" | Each `/chat` call starts blank | Keeps the conversation and resolves "the ones" |
+
+**What an agent costs.** Each loop turn is another model call, so questions get slower and more expensive. The path can vary between runs, which makes tests harder. A model with write tools can do the wrong thing, so it needs guardrails.
+
+**Our honest position.** For single read-only questions such as "Which tasks are done?", the workflow is better: faster, cheaper, and the tests already prove it works. An agent earns its place only when we add **writes**, **multi-step requests**, **follow-ups** or **clarification**. If none of those are wanted yet, the right choice is to keep the workflow.
+
+## 4. The pieces of an agent
+
+| Piece | Meaning | In this app |
+|---|---|---|
+| Model | Decides the next step | The same `ChatOpenAI` in `src/llm/text2sql.py`, with tools bound to it |
+| Tools | Functions the model may request, each with a name, description and typed arguments | Wrappers around code we already have (see section 5) |
+| Loop | Runs tool, feeds the result back, asks the model again | New, about 25 lines |
+| State | The message history of this run | A list of messages, passed on every turn |
+| Stop rule | When the loop ends | The model answers without a tool call, or a step limit is hit |
+| Guardrails | What the model is not allowed to do | Read-only tools first, confirmation before writes, step limit, validated arguments |
+
+**Tools are the safety boundary.** The model never touches the database. It can only ask for a tool, and code validates the arguments and runs it. That matches the rule we already follow: the model proposes, code decides.
+
+## 5. How it would fit here
+
+The existing functions become tools. Most of the work is wrapping what exists.
+
+| Tool | Does | Built from |
+|---|---|---|
+| `search_tasks(topic)` | Finds tasks about a subject; returns `(id, description, score)` | `similar_tasks()` in `src/database/embeddings.py` |
+| `query_tasks(ids, status, assignee, due_from, due_to)` | Returns task rows using typed filters | New, code writes the SQL from the arguments, so no model-written SQL |
+| `run_select(sql)` | Optional fallback for questions the typed filters do not cover | `execute_query()`, restricted to `SELECT` |
+| `complete_task(id)` | Sets status to closed | New, a parameterized `UPDATE` |
+| `reschedule_task(id, due_date)` | Changes the deadline | New |
+| `add_task(description, due_date, assignee, tags)` | Creates a task and its embedding | New, plus `save_missing()` |
+| `ask_user(question)` | Stops the loop and returns a question to the user | New |
+
+```mermaid
+flowchart TD
+    Q["POST /chat"] --> LOOP["Agent loop, step limit 6"]
+    LOOP --> M["Model with tools bound"]
+    M -->|"tool call"| V["Code validates the arguments"]
+    V --> TOOLS["search_tasks, query_tasks, complete_task, ..."]
+    TOOLS --> DB[("SQLite")]
+    TOOLS --> EMB[("task_embeddings")]
+    TOOLS -->|"result"| M
+    M -->|"no tool call"| ANS["Answer text"]
+    M -->|"ask_user"| CLAR["Question back to the user"]
+    ANS --> CHK["unlisted_tasks check, as today"]
+    V -.->|"write tool"| CONF["Needs confirmation first"]
+```
+
+**Two ways to build the loop.**
+
+| Option | Dependency | Notes |
+|---|---|---|
+| A. Hand-written loop with `llm.bind_tools([...])` | None new. `langchain-core` and `langchain-openai` are installed | About 25 lines. You can see every step, which suits learning. Recommended first. |
+| B. LangChain's agent helper (`langchain.agents.create_agent`, built on LangGraph) | `langchain` and `langgraph` are **not installed**; needs approval | Less code, adds state, checkpoints and tracing. Check the current docs before using, since this API changes between releases. |
+
+The hand-written loop, in outline:
+
+```python
+tools = {"search_tasks": search_tasks, "query_tasks": query_tasks}   # name -> function
+model = llm.bind_tools(list(tools.values()))
+messages = [SystemMessage(AGENT_PROMPT), HumanMessage(question)]
+for _ in range(MAX_STEPS):                       # step limit: the loop can never run forever
+    reply = model.invoke(messages)
+    messages.append(reply)
+    if not reply.tool_calls:                     # no tool requested: this is the final answer
+        return reply.content
+    for call in reply.tool_calls:                # run each requested tool, give the result back
+        result = tools[call["name"]](**call["args"])
+        messages.append(ToolMessage(content=str(result), tool_call_id=call["id"]))
+return "I could not finish this request."
+```
+
+## 6. Implementation plan (step by step)
+
+Each step is small and testable, and each stops at a point where the app still works. Steps 1 to 3 are read-only and low risk. Writes start at step 4.
+
+### Step 1: Read-only tools
+- **What:** write `search_tasks` and `query_tasks` as plain functions with typed arguments. `query_tasks` builds its SQL in code from the arguments.
+- **Why:** tools are the base of everything else, and they are testable without any model.
+- **Test:** offline unit tests with the temp database: each filter alone and combined, empty results, invalid status rejected.
+
+### Step 2: The loop, behind its own endpoint
+- **What:** the loop from section 5 with a step limit, exposed as a new endpoint (for example `POST /agent`). `/chat` stays as it is.
+- **Why:** it lets us compare the two paths on the same questions, and a failure cannot break the working one.
+- **Test:** offline test with a fake model that returns a scripted tool call, then an answer. Checks the loop runs the tool, feeds the result back and stops. Another test checks the step limit ends a model that never stops.
+
+### Step 3: Evaluate against the workflow
+- **What:** run `tests/rag_eval_cases.json` and the 10 complex questions through both endpoints. Add the questions the workflow cannot answer, such as "demo tasks due this week".
+- **Why:** an agent is only worth keeping if it fixes something. Record the results, the number of model calls and the time per question.
+- **Test:** same live "must include" checks, run three times each because the path varies.
+
+### Step 4: Write tools with confirmation
+- **What:** add `complete_task` and `reschedule_task`. A write tool does not run on its first request. It returns a preview ("Mark 'Send invoice' as done?") and runs only after the user confirms in the next message.
+- **Why:** the model can pick the wrong task. A confirmation step is the guardrail, and the global rule is that destructive actions must be confirmed.
+- **Test:** offline: the first call changes nothing, the confirmed call changes exactly one row, an unknown id is rejected.
+
+### Step 5: Clarification and conversation memory
+- **What:** add `ask_user`, and keep the message history per conversation (a conversation id in the request).
+- **Why:** this handles "which one?" and "and the ones due tomorrow?".
+- **Test:** offline with a fake model: an ambiguous request returns a question, and the next message resolves it.
+
+### Step 6: Error recovery
+- **What:** return tool errors to the model as text instead of raising, so it can correct itself. Keep the step limit.
+- **Why:** this replaces the HTTP 400 dead end.
+- **Test:** a tool that fails once, then succeeds, ends in a correct answer.
+
+### Step 7: Guardrails and logging
+- **What:** log every tool call and its arguments at info level (the same way retrieval scores are logged). Keep the `unlisted_tasks` check on the final answer. Never let a tool run anything but `SELECT`, or a parameterized write.
+- **Why:** with a model choosing steps, the log is how we find out what it did.
+- **Test:** offline: the log lists each call. A write inside `run_select` is rejected.
+
+## 7. Decisions to make before building
+
+1. **Do we want an agent at all?** Decided: yes, for learning. The workflow is the better tool for today's read-only questions, but we build the agent to learn how it works, and compare the two in step 3.
+2. **Replace `/chat` or run beside it?** Recommended: beside it (step 2), and replace only if step 3 shows the agent is at least as accurate.
+3. **Raw SQL or typed filters?** Recommended: typed filters (`query_tasks`). The model then cannot write a bad query, and the existing "SQL runs as-is" risk in the README shrinks.
+4. **Hand-written loop or LangGraph?** Recommended: hand-written first (option A). It adds no dependency.
+5. **Confirmation style.** Recommended: two-turn, where the tool returns a preview and the user replies yes. It needs the conversation memory from step 5, so writes and memory may need to be built together.
+
+## 8. Glossary
+
+- **Agent:** a model in a loop that chooses tools and sees their results.
+- **Tool:** a function the model may request, with a name, a description and typed arguments.
+- **Tool call:** the model's request to run a tool. Code, not the model, runs it.
+- **Workflow:** a fixed path written by the programmer, with model calls at set points.
+- **Step limit:** the maximum number of loop turns, so a confused model cannot run forever.
+- **Human in the loop:** a person approves an action before it runs. Our write confirmation is this.
+- **Trace:** the record of every model call and tool call in a run. LangSmith already shows this for `/chat`.
+
+## 9. Status
+
+| Step | Where it would live | Status |
+|---|---|---|
+| 1. Read-only tools | `search_tasks()` and `query_tasks()` in `src/llm/tools.py`; tests in `tests/test_tools.py` | Done |
+| 2. The loop, behind its own endpoint | `src/llm/agent.py` (new), `src/server/sever.py` | Not started |
+| 3. Evaluate against the workflow | `scripts/` and `tests/` | Not started |
+| 4. Write tools with confirmation | `src/llm/tools.py` | Not started |
+| 5. Clarification and memory | `src/llm/agent.py` | Not started |
+| 6. Error recovery | `src/llm/agent.py` | Not started |
+| 7. Guardrails and logging | `src/llm/agent.py` | Not started |
