@@ -130,52 +130,27 @@ for _ in range(MAX_STEPS):                       # step limit: the loop can neve
 return "I could not finish this request."
 ```
 
-## 6. Implementation plan (step by step)
+## 6. The plan, in seven steps
 
-Each step is small and testable, and each stops at a point where the app still works. Steps 1 to 3 are read-only and low risk. Writes start at step 4.
+All seven are built. Section 9 shows where each one runs.
 
-### Step 1: Read-only tools
-- **What:** write `search_tasks` and `query_tasks` as plain functions with typed arguments. `query_tasks` builds its SQL in code from the arguments.
-- **Why:** tools are the base of everything else, and they are testable without any model.
-- **Test:** offline unit tests with the temp database: each filter alone and combined, empty results, invalid status rejected.
+| Step | What | Why |
+|---|---|---|
+| 1. Read-only tools | `search_tasks`, `query_tasks` | Tools are the base, and testable without a model |
+| 2. The loop | `POST /agent` with a step limit; `/chat` unchanged | Compare both paths; a failure can't break the working one |
+| 3. Evaluate | Same questions through both endpoints | An agent is only worth keeping if it fixes something |
+| 4. Confirmed writes | `complete_task`, `reschedule_task` run only after a yes | The model can pick the wrong task |
+| 5. Clarification and memory | `ask_user`, a conversation id | "Which one?" and "the ones due tomorrow?" |
+| 6. Error recovery | Tool errors go back to the model as text | Replaces the HTTP 400 dead end |
+| 7. Guardrails and logging | Log every tool call; `run_select` allows only `SELECT` | The log shows what the model did |
 
-### Step 2: The loop, behind its own endpoint
-- **What:** the loop from section 5 with a step limit, exposed as a new endpoint (for example `POST /agent`). `/chat` stays as it is.
-- **Why:** it lets us compare the two paths on the same questions, and a failure cannot break the working one.
-- **Test:** offline test with a fake model that returns a scripted tool call, then an answer. Checks the loop runs the tool, feeds the result back and stops. Another test checks the step limit ends a model that never stops.
+## 7. Decisions made
 
-### Step 3: Evaluate against the workflow
-- **What:** run `tests/rag_eval_cases.json` and the 10 complex questions through both endpoints. Add the questions the workflow cannot answer, such as "demo tasks due this week".
-- **Why:** an agent is only worth keeping if it fixes something. Record the results, the number of model calls and the time per question.
-- **Test:** same live "must include" checks, run three times each because the path varies.
-
-### Step 4: Write tools with confirmation
-- **What:** add `complete_task` and `reschedule_task`. A write tool does not run on its first request. It returns a preview ("Mark 'Send invoice' as done?") and runs only after the user confirms in the next message.
-- **Why:** the model can pick the wrong task. A confirmation step is the guardrail, and the global rule is that destructive actions must be confirmed.
-- **Test:** offline: the first call changes nothing, the confirmed call changes exactly one row, an unknown id is rejected.
-
-### Step 5: Clarification and conversation memory
-- **What:** add `ask_user`, and keep the message history per conversation (a conversation id in the request).
-- **Why:** this handles "which one?" and "and the ones due tomorrow?".
-- **Test:** offline with a fake model: an ambiguous request returns a question, and the next message resolves it.
-
-### Step 6: Error recovery
-- **What:** return tool errors to the model as text instead of raising, so it can correct itself. Keep the step limit.
-- **Why:** this replaces the HTTP 400 dead end.
-- **Test:** a tool that fails once, then succeeds, ends in a correct answer.
-
-### Step 7: Guardrails and logging
-- **What:** log every tool call and its arguments at info level (the same way retrieval scores are logged). Keep the `unlisted_tasks` check on the final answer. Never let a tool run anything but `SELECT`, or a parameterized write.
-- **Why:** with a model choosing steps, the log is how we find out what it did.
-- **Test:** offline: the log lists each call. A write inside `run_select` is rejected.
-
-## 7. Decisions to make before building
-
-1. **Do we want an agent at all?** Decided: yes, for learning. The workflow is the better tool for today's read-only questions, but we build the agent to learn how it works, and compare the two in step 3.
-2. **Replace `/chat` or run beside it?** Recommended: beside it (step 2), and replace only if step 3 shows the agent is at least as accurate.
-3. **Raw SQL or typed filters?** Recommended: typed filters (`query_tasks`). The model then cannot write a bad query, and the existing "SQL runs as-is" risk in the README shrinks.
-4. **Hand-written loop or LangGraph?** Recommended: hand-written first (option A). It adds no dependency.
-5. **Confirmation style.** Recommended: two-turn, where the tool returns a preview and the user replies yes. It needs the conversation memory from step 5, so writes and memory may need to be built together.
+1. **Build an agent at all?** Yes, for learning. The workflow is still better for plain read-only questions.
+2. **Replace `/chat`?** No, run beside it.
+3. **Raw SQL or typed filters?** Typed filters (`query_tasks`), so the model can't write a bad query.
+4. **Loop or LangGraph?** A hand-written loop. No new dependency.
+5. **Confirmation style?** Two turns: a preview, then the user says yes.
 
 ## 8. Glossary
 
