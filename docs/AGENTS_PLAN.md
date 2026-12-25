@@ -1,6 +1,6 @@
 # AI agents in my-dairy: concept, then implementation plan
 
-Design note for the agent layer, built on branch `feature/agents`. Sections 1 to 8 are the concept and the plan. **Section 9 shows what was built and where each part runs**, section 10 has the measured results, and section 11 is the status table. The RAG work this builds on is in `docs/RAG_PLAN.md` and `docs/CONCEPTS.md` section 8.
+Design note for the agent layer, built on branch `feature/agents`. Sections 1 to 8 are the concept and the plan. **Section 9 shows what was built and where each part runs.** The RAG work this builds on is in `docs/RAG_PLAN.md` and `docs/CONCEPTS.md` section 8.
 
 ## 1. What an agent is
 
@@ -291,71 +291,3 @@ PYTHONPATH=src .venv/bin/python scripts/agent_eval.py    # live comparison, call
 ```
 
 **Writes change the real database.** Reset it with `scripts/db.sh` if you test them.
-
-## 10. Results: workflow against agent (step 3)
-
-`scripts/agent_eval.py`: 19 dev questions from `tests/rag_eval_cases.json` plus 4 mixed questions (a subject plus another filter), one run per question. Recall is the share of expected tasks named in the answer. Precision is the share of named tasks that were expected.
-
-| Run | Path | Mean recall | Mean precision | Mean model calls | Mean seconds |
-|---|---|---|---|---|---|
-| 1, first prompt | Workflow | 1.00 | 0.65 | 2.0 | 2.2 |
-| 1, first prompt | Agent | 0.67 | 0.87 | 2.3 | 2.8 |
-| 2, after the prompt fix | Workflow | 0.98 | 0.72 | 2.0 | 22.0 (one slow call) |
-| 2, after the prompt fix | Agent | 0.85 | 0.88 | 2.6 | 2.9 |
-
-The workflow numbers differ between runs even though nothing in it changed (the topic wording varies), so one run per question is a rough guide only.
-
-**What we learned**
-
-- **The agent wins on mixed filters.** On the four questions that combine a subject with another filter, the agent got precision 1.00 on all four (in run 2) and the workflow 0.20 to 0.80, because the workflow's subject overrides the filter. This is the limit from section 3 that the agent fixes.
-- **The agent loses on paraphrased questions.** In run 1 it treated "Where can I get groceries?" as a general question and answered without calling any tool (1 model call, recall 0). Telling it in the prompt that every question is about the task list, and to always call a tool first, raised recall from 0.67 to 0.85. It still misses some, such as "preparing business materials" and "vacation to a tropical island". The workflow's topic step plus embeddings is more reliable at turning vague wording into a search.
-- **The agent costs a little more.** About 2.6 model calls against 2.0, and about 3 seconds against 2.
-- **The prompt was changed after seeing the dev results**, so run 2 is not an independent test. The 4 mixed questions were written before run 1 and were not tuned.
-- **Not done:** the plan said three runs per question. This was one run, to keep the cost low. The 10 complex questions were not run through the agent.
-
-**Live check of writes and memory** (one conversation, on a copy of the database, not the real one):
-
-| Message | Tools called | Result |
-|---|---|---|
-| Mark the Buy milk task as done | `search_tasks`, `complete_task` | Preview: "Mark 'Buy milk...' as done? Reply yes to confirm." |
-| yes | none (code ran it) | "Marked 'Buy milk...' as done" |
-| pay the bill | `search_tasks`, `ask_user` | Asked which of three tasks |
-| the electricity one | `complete_task` | Preview for "Pay electricity bill" |
-| yes | none | "Marked 'Pay electricity bill' as done" |
-| And which of my tasks are closed? | `query_tasks` | **"No tasks found."** Wrong: closed tasks exist. Fixed afterwards, see 10.1. |
-
-### 10.1 Bug found in the live check: "my tasks" returned nothing
-
-**Cause (two parts).** The model called `query_tasks(assignee='my')` or `'me'`, although rule 4 said those words are not names. No assignee is called "my", so the filter matched no rows. Even after code ignored that value, the model read "my tasks" as "assigned to me", saw other people's names in the result, and answered "No tasks found."
-
-**Fix.**
-
-| Part | Fix | Where |
-|---|---|---|
-| A pronoun passed as a name | Code drops `my`, `me`, `mine` and similar (`PRONOUNS`), so it is no filter | `query_tasks` in `tools.py` |
-| A name that matches nobody (a typo, "someone") | The tool raises an error that lists the real assignees. The error goes back to the model (9.5), which tries again | `query_tasks` |
-| The model dropping rows because of their assignee | Rule 4 now says the whole list belongs to the user, so "my tasks" means all tasks | `AGENT_PROMPT` in `agent.py` |
-
-Parts 1 and 2 are enforced in code and tested offline. Part 3 is a prompt rule, so it is only checked by live runs. After the fix the four test questions ("my tasks closed", "my open tasks" and two others) answered correctly. The full comparison in section 10 was **not rerun** after this prompt change.
-
-This repeats the lesson from the RAG work: a rule in the prompt is a request, a check in code is a guarantee.
-
-## 11. Status
-
-| Step | Where it lives | Status |
-|---|---|---|
-| 1. Read-only tools | `search_tasks()`, `query_tasks()` in `src/llm/tools.py` | Done |
-| 2. The loop, behind its own endpoint | `run_agent()` in `src/llm/agent.py`, `POST /agent` | Done. Offline tests with a scripted model. |
-| 3. Evaluate against the workflow | `scripts/agent_eval.py`, section 10 | Done, with limits: one run per question, prompt tuned on the dev questions |
-| 4. Write tools with confirmation | `complete_task`, `reschedule_task`, `state["pending"]` | Done. Live check passed on a database copy. |
-| 5. Clarification and memory | `ask_user`, `CONVERSATIONS` | Done. In memory only. |
-| 6. Error recovery | `run_tool` | Done |
-| 7. Guardrails and logging | `run_select`, `MAX_STEPS`, `ungrounded()`, info logs | Done. `ungrounded` only warns. |
-
-## 12. Open issues and limits
-
-- Recall on paraphrased questions is lower than the workflow's (0.85 against 0.98).
-- Memory is in the server process only, grows without a limit, and `YES` is a short fixed list of words.
-- `add_task` and deleting tasks are not built.
-- The agent's answers are written by the model, not rendered by code as `/chat` does, so the format can vary. The rules ask for exact descriptions, and `ungrounded()` only logs when it is wrong.
-- Both endpoints run the same real database. Nothing stops `/agent` writes in a shared setting: there is no login.
