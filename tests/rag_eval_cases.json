@@ -1,0 +1,299 @@
+[
+ {
+  "split": "dev",
+  "question": "Find tasks related to grocery shopping",
+  "relevant": [
+   "Buy milk"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What tasks involve financial obligations?",
+  "relevant": [
+   "Pay rent",
+   "Review project budget",
+   "Pay electricity bill",
+   "Renew car insurance"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Find tasks related to communicating with customers",
+  "relevant": [
+   "Schedule client meeting",
+   "Send invoice"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What tasks involve preparing business materials?",
+  "relevant": [
+   "Finish report",
+   "Prepare presentation slides",
+   "Draft newsletter content"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Find tasks related to IT infrastructure maintenance",
+  "relevant": [
+   "Backup database",
+   "Update website content"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "are there any Demo task",
+  "relevant": [
+   "Prepare presentation slides"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Find tasks about astronomy",
+  "relevant": []
+ },
+ {
+  "split": "dev",
+  "question": "Find tasks about learning a musical instrument",
+  "relevant": []
+ },
+ {
+  "split": "dev",
+  "question": "Where can I get groceries for the upcoming days?",
+  "relevant": [
+   "Buy milk"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What needs to be completed for the upcoming business evaluation?",
+  "relevant": [
+   "Finish report"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Who should I contact to arrange a teeth cleaning appointment?",
+  "relevant": [
+   "Call dentist"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "How can I record my personal experiences from today?",
+  "relevant": [
+   "Write diary entry"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What payments are due for my living space this month?",
+  "relevant": [
+   "Pay rent"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Which documents should I send to clients to request money?",
+  "relevant": [
+   "Send invoice"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What notes were taken during the daily team briefing?",
+  "relevant": [
+   "Team standup notes"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What materials should I prepare for the upcoming presentation?",
+  "relevant": [
+   "Prepare presentation slides"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "How can I arrange a social activity for coworkers?",
+  "relevant": [
+   "Organize team building event"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What tasks involve refreshing the online site information?",
+  "relevant": [
+   "Update website content"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "Which items relate to managing the financial plan of the project?",
+  "relevant": [
+   "Review project budget"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What should I do to ensure the office kitchen is clean and organized?",
+  "relevant": [
+   "Clean office kitchen"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "How do I prepare for a vacation to a tropical island?",
+  "relevant": [
+   "Book flight for the conference trip"
+  ]
+ },
+ {
+  "split": "dev",
+  "question": "What tasks involve planning a wedding ceremony?",
+  "relevant": []
+ },
+ {
+  "split": "dev",
+  "question": "What tasks involve repairing the roof?",
+  "relevant": []
+ },
+ {
+  "split": "heldout",
+  "question": "What do I need to buy for groceries this week?",
+  "relevant": [
+   "Buy milk"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Which tasks involve preparing for meetings?",
+  "relevant": [
+   "Finish report",
+   "Prepare presentation slides",
+   "Schedule client meeting"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any reminders to contact professionals?",
+  "relevant": [
+   "Call dentist",
+   "Schedule client meeting",
+   "Send invoice"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "What should I do to keep the office clean?",
+  "relevant": [
+   "Clean office kitchen"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Which tasks are about paying bills or rent?",
+  "relevant": [
+   "Pay electricity bill",
+   "Pay rent",
+   "Renew car insurance",
+   "Renew gym membership"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Do I have any tasks related to writing or content creation?",
+  "relevant": [
+   "Draft newsletter content",
+   "Prepare presentation slides",
+   "Update website content",
+   "Write diary entry"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "What needs to be done to maintain or protect data?",
+  "relevant": [
+   "Backup database"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any tasks about organizing events or outings?",
+  "relevant": [
+   "Organize team building event"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Which tasks involve managing finances or budgets?",
+  "relevant": [
+   "Review project budget",
+   "Send invoice"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "What should I do to take care of plants at home?",
+  "relevant": [
+   "Water the house plants"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any travel arrangements I need to make?",
+  "relevant": [
+   "Book flight for the conference trip"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "What tasks involve communication with clients or customers?",
+  "relevant": [
+   "Draft newsletter content",
+   "Schedule client meeting",
+   "Send invoice"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Which tasks are related to health or fitness?",
+  "relevant": [
+   "Call dentist",
+   "Renew gym membership"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Do I have any tasks about updating or improving the website?",
+  "relevant": [
+   "Update website content"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any tasks about scheduling or planning meetings?",
+  "relevant": [
+   "Schedule client meeting",
+   "Team standup notes"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "What do I need to do about pet care?",
+  "relevant": []
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any tasks related to car maintenance?",
+  "relevant": [
+   "Renew car insurance"
+  ]
+ },
+ {
+  "split": "heldout",
+  "question": "Are there any tasks about learning a new language?",
+  "relevant": []
+ }
+]

@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from test_chat import assert_answer_names
+from test_chat import ALL_TASKS, assert_answer_names
 
 # Questions written by the model (item 6), then adjusted to fit the sample data:
 # names not in the data were swapped, status and count questions were dropped.
@@ -40,7 +40,9 @@ COMPLEX_QUESTIONS = [
 @pytest.mark.skipif(os.environ.get("RUN_LIVE") != "1", reason="set RUN_LIVE=1 to call OpenAI")
 @pytest.mark.parametrize("prompt, reference_sql", COMPLEX_QUESTIONS)
 def test_live_complex_questions(client, prompt, reference_sql):
-    expected = {row[0] for row in sqlite3.connect(os.environ["MY_DAIRY_DB"]).execute(reference_sql)}
+    # Descriptions are longer than task names ("Buy milk from the supermarket..."), so map each one back to its name.
+    rows = sqlite3.connect(os.environ["MY_DAIRY_DB"]).execute(reference_sql).fetchall()
+    expected = {name for name in ALL_TASKS for (description,) in rows if description.startswith(name)}
     resp = client.post("/chat", json={"prompt": prompt})
     assert resp.status_code == 200
     assert_answer_names(resp, expected)

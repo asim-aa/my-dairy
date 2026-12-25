@@ -20,6 +20,7 @@ def test_text_to_sql_prompt_uses_the_rules(monkeypatch):
         return "SELECT * FROM tasks;"
 
     monkeypatch.setattr(text2sql, "ask", fake_ask)
+    monkeypatch.setattr(text2sql, "similar_tasks", lambda question: [])
     text2sql.text_to_sql("kal ka kaam")
     assert day_facts() in sent["system"]
     assert ", ".join(ALL_TASK_WORDS) in sent["system"]

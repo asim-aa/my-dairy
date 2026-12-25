@@ -21,6 +21,11 @@ ALL_TASKS = {
     "Clean office kitchen",
     "Backup database",
     "Draft newsletter content",
+    "Pay electricity bill",
+    "Renew car insurance",
+    "Water the house plants",
+    "Renew gym membership",
+    "Book flight for the conference trip",
 }
 
 
