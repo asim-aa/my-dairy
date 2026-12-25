@@ -1,13 +1,11 @@
 import logging
 import sqlite3
-import uuid
 
 from fastapi import FastAPI, HTTPException
 from langsmith import traceable
 from pydantic import BaseModel
 
 from database.database import execute_query
-from llm.agent import run_agent
 from llm.text2sql import rows_to_text, text_to_sql
 
 logger = logging.getLogger("my-dairy")
@@ -42,15 +40,3 @@ def run_user_prompt(request: UserRequest):
     except sqlite3.Error as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"answer": answer, "sql": sql}
-
-
-class AgentRequest(BaseModel):
-    prompt: str
-    conversation_id: str | None = None  # send the id from the last answer to continue a conversation
-
-
-@app.post("/agent")
-@traceable(name="my-dairy-agent")
-def run_agent_prompt(request: AgentRequest):
-    conversation_id = request.conversation_id or uuid.uuid4().hex
-    return {**run_agent(request.prompt, conversation_id), "conversation_id": conversation_id}
