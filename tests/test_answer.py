@@ -4,11 +4,11 @@ from server.sever import unlisted_tasks
 
 
 def test_task_line_shows_description_status_and_due_date():
-    assert task_line((1, "Buy milk", "2026-12-23", "2026-12-20", "Sara", "groceries", "open")) == "- Buy milk: open, due 2026-12-23"
+    assert task_line((1, "Buy milk", "2026-12-23", "2026-12-20", "Sara", "open")) == "- Buy milk: open, due 2026-12-23"
 
 
 def test_task_line_says_when_there_is_no_due_date():
-    assert task_line((4, "Write diary entry", None, "2026-12-20", None, None, "open")) == "- Write diary entry: open, (no due date)"
+    assert task_line((4, "Write diary entry", None, "2026-12-20", None, "open")) == "- Write diary entry: open, (no due date)"
 
 
 def test_task_line_handles_a_query_with_one_column():
@@ -33,13 +33,13 @@ def test_no_subject_lets_the_model_write_the_sql(monkeypatch):
 
 
 def test_unlisted_tasks_finds_a_task_the_answer_names_but_the_rows_lack(client):
-    rows = [(5, "Pay rent", None, "2026-12-20", None, None, "open")]
+    rows = [(5, "Pay rent", None, "2026-12-20", None, "open")]
     answer = "Pay rent: open\nBuy milk from the supermarket for the week: open"
     assert unlisted_tasks(answer, rows) == ["Buy milk from the supermarket for the week"]
 
 
 def test_unlisted_tasks_is_empty_when_the_answer_only_names_rows(client):
-    rows = [(5, "Pay rent", None, "2026-12-20", None, None, "open")]
+    rows = [(5, "Pay rent", None, "2026-12-20", None, "open")]
     assert unlisted_tasks("Pay rent: open", rows) == []
 
 
@@ -56,8 +56,8 @@ def test_topic_keeps_the_subject_words(monkeypatch):
 def test_rows_to_text_has_one_line_per_row_and_nothing_else(monkeypatch):
     monkeypatch.setattr(text2sql, "ask", lambda system, user: "Here you go.")
     rows = [
-        (8, "Prepare presentation slides", "2026-12-28", "2026-12-20", "Sara", "presentation", "open"),
-        (15, "Draft newsletter content", None, "2026-12-20", "Maya", None, "closed"),
+        (8, "Prepare presentation slides", "2026-12-28", "2026-12-20", "Sara", "open"),
+        (15, "Draft newsletter content", None, "2026-12-20", "Maya", "closed"),
     ]
     assert rows_to_text("demo tasks", rows).split("\n") == [
         "Here you go.",

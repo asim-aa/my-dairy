@@ -33,11 +33,6 @@ def test_similar_tasks_keeps_only_the_related_task(client, monkeypatch):
     assert [task_id for task_id, _, _ in embeddings.similar_tasks("demo")] == [8]
 
 
-def test_task_text_adds_tags_only_when_there_are_some():
-    assert embeddings.task_text("Buy milk", "groceries, food") == "Buy milk: groceries, food"
-    assert embeddings.task_text("Buy milk", None) == "Buy milk"
-
-
 def test_similar_tasks_returns_scores_in_order(client, monkeypatch):
     def graded_embed(text):
         """Buy milk matches the topic exactly, Pay rent partly (score 0.6), everything else not at all."""

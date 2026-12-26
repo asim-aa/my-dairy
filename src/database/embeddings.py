@@ -11,19 +11,14 @@ def cosine(a, b):
     return dot / (math.hypot(*a) * math.hypot(*b))
 
 
-def task_text(description, tags):
-    """The text stored and embedded for a task: the description, plus its tags when it has any."""
-    return f"{description}: {tags}" if tags else description
-
-
 def save_missing():
     """Embed every task that doesn't have a vector yet, and store it as JSON text."""
     # Only tasks with no row in task_embeddings, so running this twice does no extra work.
-    missing = execute_query("SELECT id, description, tags FROM tasks WHERE id NOT IN (SELECT task_id FROM task_embeddings)")
-    for task_id, description, tags in missing:
+    missing = execute_query("SELECT id, description FROM tasks WHERE id NOT IN (SELECT task_id FROM task_embeddings)")
+    for task_id, description in missing:
         execute_query(
             "INSERT INTO task_embeddings (task_id, vector) VALUES (?, ?)",
-            (task_id, json.dumps(embed(task_text(description, tags)))),  # JSON turns the list of floats into text SQLite can store
+            (task_id, json.dumps(embed(description))),  # JSON turns the list of floats into text SQLite can store
         )
 
 

@@ -19,7 +19,7 @@ def query(sql, params=()):
 
 def unlisted_tasks(answer, rows):
     """Task descriptions the answer mentions that were not in the rows. Should be empty."""
-    shown = {row[1] if len(row) == 7 else row[0] for row in rows}  # 7 columns = SELECT *; else the description
+    shown = {row[1] if len(row) == 6 else row[0] for row in rows}  # 6 columns = SELECT *; else the description
     return [description for (description,) in query("SELECT description FROM tasks") if description in answer and description not in shown]
 
 
