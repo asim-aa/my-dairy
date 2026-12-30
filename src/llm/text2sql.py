@@ -62,9 +62,9 @@ INTRO_INSTRUCTIONS = (
 
 # one bullet per row, written by code so no row can be left out: description: status, due date
 def task_line(row):
-    if len(row) != 7:  # SELECT * gives 7 columns; a query that picks some columns gets them joined as-is
+    if len(row) != 6:  # SELECT * gives 6 columns; a query that picks some columns gets them joined as-is
         return "- " + ", ".join(str(value) for value in row)
-    _id, description, due_date, _created_at, _assignee, _tags, status = row
+    _id, description, due_date, _created_at, _assignee, status = row
     due = f"due {due_date}" if due_date else "(no due date)"
     return f"- {description}: {status}, {due}"
 
