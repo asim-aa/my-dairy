@@ -371,7 +371,7 @@ flowchart TD
 
 ## 8. Finding tasks by meaning (embeddings)
 
-**What we did.** Added a search by meaning. "Demo" should find "Prepare presentation slides", even though the words don't match. Each task description is turned into a list of numbers (an embedding) and stored in a `task_embeddings` table. For each question, the subject is compared with those numbers, and the closest tasks are handed to the SQL step as candidates. The work is on branch `feature/semantic-search` (draft PR #2).
+**What we did.** Added a search by meaning. "Demo" should find "Prepare presentation slides", even though the words don't match. Each task description is turned into a list of numbers (an embedding) and stored in a `task_embeddings` table. For each question, the subject is compared with those numbers, and the closest tasks are handed to the SQL step as candidates. The work was merged to `main` in PR #5. A short explanation of how the search works, with diagrams, is in `docs/EMBEDDINGS_EXPLAINED.md`.
 
 ### The concept
 

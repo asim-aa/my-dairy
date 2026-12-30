@@ -1,6 +1,6 @@
 # RAG in my-dairy: concept, then implementation plan
 
-Permanent design note for the RAG work. Status of each step is in the table below; the full history is in `docs/CONCEPTS.md` section 8.
+Permanent design note for the RAG work. Status of each step is in the table below; the full history is in `docs/CONCEPTS.md` section 8, and how the search itself works is in `docs/EMBEDDINGS_EXPLAINED.md`.
 
 ## 1. What RAG is
 
